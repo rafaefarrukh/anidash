@@ -158,7 +158,7 @@ def _import_libtorrent():
         raise EngineUnavailable(
             f"The built-in engine needs libtorrent, which isn't installed for Python {v} ({e}). Install your "
             "distro's libtorrent Python bindings (Arch: libtorrent-rasterbar, Debian/Ubuntu: python3-libtorrent), reinstall anidash with "
-            "Python 3.13 (pipx install --python python3.13 --system-site-packages anidash), or use qBittorrent.") from e
+            "Python 3.13 (add --python python3.13 to the pipx install command in the README), or use qBittorrent.") from e
     return lt
 
 

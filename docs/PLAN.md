@@ -21,7 +21,7 @@ Goal: anyone on Windows 10/11 installs one `setup.exe`, connects AniList, picks 
 - [x] **M0** Make sure GitHub Actions is enabled (repo → Settings → Actions → General → *Allow all actions*). Every phase relies on the Windows CI jobs; when Phase 0 was pushed, GitHub showed no workflows or runs for the repo.
 - [x] **M1** Merge the Phase 0 PR (v2 import + this plan + env hook) into `main`.
 - [x] **M2** AniList client registered: name `AniDash`, **client ID `55203`**, redirect `https://anilist.co/api/v2/oauth/pin`. anidash uses the implicit grant, so the client secret is never needed and must never be committed.
-- [x] **M3** PyPI: skipped for now. Phase 1 makes the PyPI job opt-in (repo variable `PUBLISH_PYPI=true`).
+- [x] **M3** PyPI: not used (decided 2026-12-13: Linux pipx installs come from the release wheel). Phase 1 makes the PyPI job opt-in (repo variable `PUBLISH_PYPI=true`).
 - [ ] **M4** Cloud environment network access must allow PyPI and GitHub (the default *Trusted* policy does). Nothing else is needed: tests don't hit AniList/Nyaa.
 - [ ] **M5** Before each release: run the phase's manual Windows checks on real Windows 11 (and Windows 10 if you can borrow one).
 - [ ] **M6** After v2.0.0 is out: apply to SignPath Foundation (signpath.org/apply). Phase 6 prepares the code signing policy page they require.

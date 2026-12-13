@@ -12,7 +12,7 @@ DL = "https://github.com/rafaefarrukh/anidash/releases/download"
 
 
 def rel(tag, prerelease=False, draft=False, assets=True):
-    names = [f"anidash-{tag.lstrip('v')}-setup.exe", "SHA256SUMS.txt", f"anidash-{tag.lstrip('v')}.tar.gz"] if assets else []
+    names = [f"anidash-{tag.lstrip('v')}-setup.exe", "SHA256SUMS.txt", f"anidash-{tag.lstrip('v')}.tar.gz", f"anidash-{tag.lstrip('v')}-py3-none-any.whl"] if assets else []
     return {"tag_name": tag, "prerelease": prerelease, "draft": draft, "html_url": f"https://github.com/rafaefarrukh/anidash/releases/tag/{tag}",
             "published_at": "2026-11-01T00:00:00Z", "assets": [{"name": n, "browser_download_url": f"{DL}/{tag}/{n}"} for n in names]}
 
@@ -47,6 +47,7 @@ def test_monthly_check_and_off(home, github):
     calls, _ = github
     info = updates.check()
     assert info["version"] == "2.0.0" and info["setup"].endswith("anidash-2.0.0-setup.exe") and info["sums"].endswith("SHA256SUMS.txt")
+    assert info["wheel"].endswith("anidash-2.0.0-py3-none-any.whl")
     assert updates.check() == info and len(calls) == 1  # within the month: cached
     db.set_settings({"update_checked_at": time.time() - 31 * 86400})
     updates.check()
@@ -73,7 +74,12 @@ def test_how_to_update(monkeypatch):
     monkeypatch.setattr(updates.sys, "frozen", True, raising=False)
     assert updates.how_to_update() == {"kind": "installer", "command": None}
     monkeypatch.setattr(updates.sys, "frozen", False, raising=False)
-    assert updates.how_to_update()["command"] in ("pipx upgrade anidash", "paru -Syu anidash")
+    monkeypatch.setattr(updates.sys, "platform", "linux")
+    wheel = "https://github.com/rafaefarrukh/anidash/releases/download/v2.1.0/anidash-2.1.0-py3-none-any.whl"
+    cmd = updates.how_to_update({"version": "2.1.0", "wheel": wheel})["command"]
+    # not on PyPI: pipx reinstalls from the new release's wheel (AUR installs under /usr/lib use paru)
+    assert cmd in (f"pipx install --force --system-site-packages {wheel}", "paru -Syu anidash")
+    assert updates.pipx_command("2.1.0") == f"pipx install --force --system-site-packages {wheel}"  # asset missing from the cached info
 
 
 # -- verified download -------------------------------------------------------------------
@@ -155,9 +161,10 @@ def test_api_check_dismiss_and_install_off_windows(client, github, monkeypatch):
     assert client.get("/api/health").json()["update"] is None  # nothing checked yet
     r = client.post("/api/update/check", headers=H).json()
     assert r["available"]["version"] == "2.0.0" and client.get("/api/health").json()["update"]["version"] == "2.0.0"
-    monkeypatch.setattr(updates, "how_to_update", lambda: {"kind": "command", "command": "pipx upgrade anidash"})
+    monkeypatch.setattr(updates.sys, "platform", "linux")
+    monkeypatch.setattr(updates, "_system_package", lambda: False)  # a pipx install
     r = client.post("/api/update/install", headers=H)
-    assert r.status_code == 409 and "pipx upgrade anidash" in r.json()["detail"]
+    assert r.status_code == 409 and "pipx install --force --system-site-packages https://github.com/rafaefarrukh/anidash/releases/download/v2.0.0/anidash-2.0.0-py3-none-any.whl" in r.json()["detail"]
     assert client.post("/api/update/dismiss", headers=H).status_code == 200
     assert client.get("/api/health").json()["update"] is None
     assert client.patch("/api/settings", json={"update_check": "weekly"}, headers=H).status_code == 422

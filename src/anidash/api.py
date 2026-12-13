@@ -336,7 +336,7 @@ def play(mid: int, n: int):
 @app.get("/api/update")
 def update_status():
     return {"current": __version__, "checked_at": ms(float(db.setting("update_checked_at") or 0)),
-            "latest": db.setting("update_latest"), "available": updates.available(), "how": updates.how_to_update()}
+            "latest": db.setting("update_latest"), "available": updates.available(), "how": updates.how_to_update(updates.available())}
 
 
 @app.post("/api/update/check")
