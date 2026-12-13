@@ -27,6 +27,30 @@ def wait(cond, timeout=30, msg="timed out"):
         time.sleep(0.1)
 
 
+def listening_session():
+    """A seeding session whose socket is open. It opens asynchronously, and a connect_peer before that is
+    refused and only retried after min_reconnect_time (60 s), longer than the tests wait. Polling
+    listen_port() wasn't enough on Windows CI (stayed 0 for 10 s), so wait for libtorrent's own verdict and
+    retry on a fresh port if the listen failed."""
+    errors = []
+    for _ in range(5):
+        port = free_port()
+        s = lt.session({**OFFLINE, "listen_interfaces": f"127.0.0.1:{port}",
+                        "alert_mask": int(lt.alert_category.error | lt.alert_category.status)})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            s.wait_for_alert(250)
+            for a in s.pop_alerts():
+                kind = type(a).__name__
+                if kind == "listen_succeeded_alert" and a.socket_type == lt.socket_type_t.tcp:  # peers connect over TCP
+                    return s, port
+                if kind == "listen_failed_alert":
+                    errors.append(a.message())
+                    deadline = 0
+        s.pause()
+    pytest.fail(f"seeder never listened: {errors}")
+
+
 @pytest.fixture()
 def seeder(tmp_path):
     src = tmp_path / "seed" / "[SubsPlease] Riaru - 05 (1080p) [ABCD].mkv"
@@ -40,14 +64,10 @@ def seeder(tmp_path):
         ct = lt.create_torrent(fs, 65536)
     lt.set_piece_hashes(ct, str(src.parent))
     ti = lt.torrent_info(ct.generate())
-    s = lt.session({**OFFLINE, "listen_interfaces": "127.0.0.1:0"})
+    s, port = listening_session()
     p = lt.add_torrent_params()
     p.ti, p.save_path, p.flags = ti, str(src.parent), lt.torrent_flags.seed_mode
     s.add_torrent(p)
-    # the session opens its socket asynchronously: a connect_peer before that is refused, and libtorrent
-    # waits min_reconnect_time (60 s) before retrying, longer than the tests wait (seen on Windows CI)
-    wait(lambda: s.listen_port() > 0, timeout=10, msg="seeder never listened")
-    port = s.listen_port()
     yield {"hash": str(ti.info_hashes().v1), "name": src.name, "port": port, "size": src.stat().st_size}
     s.pause()
 
