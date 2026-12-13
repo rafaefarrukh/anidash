@@ -20,27 +20,30 @@ classifiers = [
   "Topic :: Multimedia :: Video",
 ]
 dependencies = [
+  # Capped below the next breaking release: a new major should be a tested bump, not a surprise to pipx users.
   "fastapi>=0.115,<1",
-  "uvicorn>=0.30",
+  "uvicorn>=0.30,<1",
   "apscheduler>=3.10,<4",
-  "httpx>=0.27",
-  "libtorrent>=2.0.11,<2.2",  # the built-in engine; wheels for Windows/Linux/macOS, CPython 3.9-3.13
-  "qbittorrent-api>=2024.9",
-  "keyring>=25",
-  "platformdirs>=4.2",
-  "send2trash>=1.8.3",
-  "psutil>=5.9",
-  "pystray>=0.19",
-  "pillow>=10",
-  "pywebview>=5.1",
+  "httpx>=0.27,<1",  # 1.0 changes the API
+  # the built-in engine; PyPI has wheels for CPython 3.9-3.13 only and no sdist. On newer Pythons it comes from
+  # the distro (pipx --system-site-packages) or the user picks qBittorrent; setup says which.
+  "libtorrent>=2.0.11,<2.2; python_version < '3.14'",
+  "qbittorrent-api>=2024.9",  # calendar versions: no major to cap
+  "keyring>=25,<26",
+  "platformdirs>=4.2,<5",
+  "send2trash>=1.8.3,<3",
+  "psutil>=5.9,<8",
+  "pystray>=0.19,<0.20",
+  "pillow>=10,<14",
+  "pywebview>=5.1,<7",
 ]
 
 [project.optional-dependencies]
 # Linux window backend. pip can't build PyGObject without system headers, so the default is
 # to use the distro's python-gobject + webkit2gtk (pipx install --system-site-packages).
 # This extra is the fully-pip alternative.
-qt = ["pywebview[qt]>=5.1"]
-dev = ["pytest>=8", "pytest-timeout>=2"]
+qt = ["pywebview[qt]>=5.1,<7"]
+dev = ["pytest>=8,<10", "pytest-timeout>=2"]
 
 [project.scripts]
 anidash-cli = "anidash.cli:main"

@@ -17,9 +17,10 @@ Prefer winget? Once the package is published: `winget install RafaeFarrukh.anida
 ```bash
 paru -S anidash          # or yay -S anidash
 ```
+(The AUR package follows the first public release.)
 
 ### Any Linux (pipx)
-The window uses your distro's WebKitGTK, so install that first, then anidash with pipx:
+anidash isn't on PyPI: pipx installs the wheel attached to the [latest release](https://github.com/rafaefarrukh/anidash/releases/latest). The window uses your distro's WebKitGTK, so install that first:
 
 | Distro | System packages |
 |---|---|
@@ -28,10 +29,12 @@ The window uses your distro's WebKitGTK, so install that first, then anidash wit
 | Fedora | `sudo dnf install python3-gobject webkit2gtk4.1 libayatana-appindicator-gtk3 pipx` |
 
 ```bash
-pipx install --system-site-packages anidash
+pipx install --system-site-packages https://github.com/rafaefarrukh/anidash/releases/download/v2.0.0/anidash-2.0.0-py3-none-any.whl
 anidash
 ```
-The first launch adds anidash to your app menu. No WebKitGTK? `pipx install "anidash[qt]"` uses Qt instead, and if neither is available the dashboard opens in your browser.
+On Python 3.14 or newer, pip has no libtorrent yet: install your distro's libtorrent Python bindings (Arch: `libtorrent-rasterbar`, Debian/Ubuntu: `python3-libtorrent`) so `--system-site-packages` picks them up, or add `--python python3.13`, or use qBittorrent in setup.
+
+The first launch adds anidash to your app menu. No WebKitGTK? `pipx install "anidash[qt] @ https://github.com/rafaefarrukh/anidash/releases/download/v2.0.0/anidash-2.0.0-py3-none-any.whl"` uses Qt instead, and if neither is available the dashboard opens in your browser.
 
 ## First run
 
@@ -51,7 +54,7 @@ Finishing imports the shows on your AniList Watching list.
 - **Activity:** downloads in progress, the scheduled jobs (with **Run now**) and the log.
 - **Remove a show:** turn on *Remove mode*, press ✕, then choose an AniList status and score. AniList is updated first, and if that fails nothing is deleted.
 - **Player:** Settings → Player picks what opens episodes: *Auto* (the first of VLC, mpv, MPC-HC, MPC-BE that's installed, else your default player), one of those, your system default, or any program with your own arguments. On Windows, if Auto has to use Windows' own player, anidash suggests installing VLC once, since that player shows anime subtitles badly.
-- **Updates:** anidash checks GitHub Releases once a month (Settings → *Check for updates*, or *Check now*). On Windows, *Update now* downloads the installer, verifies it against the release checksums, installs it and restarts anidash; on Linux the banner shows the command to run.
+- **Updates:** anidash checks GitHub Releases once a month (Settings → *Check for updates*, or *Check now*). On Windows, *Update now* downloads the installer, verifies it against the release checksums, installs it and restarts anidash; on Linux the banner shows the command to run (for pipx, a reinstall from the new release's wheel).
 - **Tray icon:** open the dashboard, check for episodes now, pause automation, quit. Closing the window leaves anidash running in the tray.
 
 ## How it decides

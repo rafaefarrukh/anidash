@@ -5,6 +5,7 @@ jobs.py and api.py only talk to `get()`. Torrents never seed: jobs removes them 
 import contextlib
 import logging
 import random
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -145,6 +146,22 @@ _LT_STATES = {"queued_for_checking": "checkingDL", "checking_files": "checkingDL
               "downloading_metadata": "metaDL", "allocating": "allocating", "finished": "uploading", "seeding": "uploading"}
 
 
+class EngineUnavailable(RuntimeError):
+    """The chosen engine can't run here; the message is shown to the user as is."""
+
+
+def _import_libtorrent():
+    try:
+        import libtorrent as lt
+    except ImportError as e:
+        v = f"{sys.version_info.major}.{sys.version_info.minor}"
+        raise EngineUnavailable(
+            f"The built-in engine needs libtorrent, which isn't installed for Python {v} ({e}). Install your "
+            "distro's libtorrent Python bindings (Arch: libtorrent-rasterbar, Debian/Ubuntu: python3-libtorrent), reinstall anidash with "
+            "Python 3.13 (add --python python3.13 to the pipx install command in the README), or use qBittorrent.") from e
+    return lt
+
+
 class LibtorrentEngine:
     """One libtorrent session owned by the service process. DHT, PEX, LSD and encryption on; resume data
     in DATA_DIR/torrents. With an interface chosen, listen and outgoing sockets bind to its address only;
@@ -154,8 +171,7 @@ class LibtorrentEngine:
 
     def __init__(self, resume_dir: Path | None = None, interface: str | None = None, port: int | None = None,
                  overrides: dict | None = None):
-        import libtorrent as lt
-        self.lt = lt
+        self.lt = lt = _import_libtorrent()
         self.resume_dir = resume_dir or paths.DATA_DIR / "torrents"
         self.resume_dir.mkdir(parents=True, exist_ok=True)
         self.interface = db.setting("bt_interface") or "" if interface is None else interface

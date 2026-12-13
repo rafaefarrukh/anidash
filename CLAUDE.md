@@ -8,7 +8,7 @@ anidash follows the user's AniList *Watching* list, finds new episodes on Nyaa, 
 - `src/anidash/` — the package. `service.py` (process entry: API thread + scheduler + tray), `api.py` (FastAPI, all endpoints), `jobs.py` (poll/finish/purge logic), `engine.py` (download engine: built-in libtorrent or qBittorrent; jobs/api only use `engine.get()`), `qbit.py` + `qbit_setup.py` (the optional qBittorrent backend), `files.py` (naming, path confinement, moves, trash), `storage.py` (library classification: local/removable/network/cloud), `player.py` (player choice/detection), `updates.py` (GitHub Releases check + verified Windows updater), `paths.py` (platformdirs), `vault.py` (keyring), `autostart.py`, `desktop.py` (pywebview window, separate process), `db.py` (SQLite + migrations via `PRAGMA user_version`).
 - `src/anidash/web/Dashboard.dc.html` — the whole UI: one HTML file, React (vendored) with JSX inside `<script type="text/x-dc">`, compiled in-browser by `support.js`. **No build step.** Opened as a plain file it shows demo data, so it can be checked with Playwright (Chromium is preinstalled; `require('playwright')` / `from playwright.sync_api import ...` if installed).
 - `packaging/windows/` — PyInstaller spec (onedir, windowed) + Inno Setup script (per-user, no admin). `packaging/arch/` — PKGBUILD.
-- `.github/workflows/ci.yml` — pytest on Ubuntu + Windows × Py 3.11/3.13, then a frozen-exe build and smoke test on Windows. Runs on pushes to `claude/**` branches and on PRs.
+- `.github/workflows/ci.yml` — pytest on Ubuntu + Windows × Py 3.11/3.13 (+ Ubuntu 3.14, no libtorrent), then a frozen-exe build and smoke test on Windows. Runs on pushes to `claude/**` branches and on PRs.
 - `Outline.md` — v2 design spec (process model, data model, rules). Keep it in sync when you change behaviour.
 
 ## Commands
@@ -19,6 +19,7 @@ anidash service --no-tray          # run headless, then http://127.0.0.1:8787
 ANIDASH_HOME=/tmp/x anidash ...    # isolate all data in one folder
 ```
 The SessionStart hook (`.claude/hooks/session-start.sh`) creates `.venv` with `-e ".[dev]"`, ruff and pyinstaller, and puts it on PATH.
+Sessions whose project folder is the *parent* of this checkout (e.g. project threads) don't load `.claude/settings.json`, so the hook never runs: if `.venv` is missing, run `CLAUDE_CODE_REMOTE=true bash .claude/hooks/session-start.sh` and `. .venv/bin/activate`.
 
 ## Windows can't be run here
 This container is Linux. Windows-only code (`winreg`, `os.startfile`, `msvcrt`, ctypes Win32 calls, Inno Setup, PyInstaller output) is verified by the **Windows CI jobs**: push, then read the run with the GitHub MCP tools (`actions_list`, `get_job_logs`). Guard Windows imports behind `sys.platform == "win32"` and unit-test the logic with monkeypatching so it also runs on Linux. Anything that truly needs a human on Windows goes in the phase's "manual Windows checks" list in `docs/PLAN.md` — never claim it was tested.

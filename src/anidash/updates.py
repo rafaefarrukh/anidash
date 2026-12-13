@@ -66,7 +66,8 @@ def check(force: bool = False) -> dict | None:
     if rel:
         info = {"version": rel["tag_name"].lstrip("v"), "url": rel.get("html_url"), "published": rel.get("published_at"),
                 "setup": _asset(rel, lambda n: n.lower().endswith("-setup.exe")),
-                "sums": _asset(rel, lambda n: n == "SHA256SUMS.txt")}
+                "sums": _asset(rel, lambda n: n == "SHA256SUMS.txt"),
+                "wheel": _asset(rel, lambda n: n.endswith("-py3-none-any.whl"))}
     db.set_settings({"update_checked_at": time.time(), "update_latest": info})
     return info
 
@@ -78,15 +79,27 @@ def available() -> dict | None:
         return None
     if db.setting("update_dismissed") == info["version"]:
         return None
-    return {**info, "how": how_to_update()}
+    return {**info, "how": how_to_update(info)}
 
 
-def how_to_update() -> dict:
-    """Windows installs (frozen): the in-app updater. Otherwise the package manager's command."""
+def how_to_update(info: dict | None = None) -> dict:
+    """Windows installs (frozen): the in-app updater. Otherwise the package manager's command. anidash isn't on
+    PyPI: pipx installs come from a release's wheel URL, which `pipx upgrade` can't move past, so the command
+    reinstalls from the new release's wheel."""
     if sys.platform == "win32" and getattr(sys, "frozen", False):
         return {"kind": "installer", "command": None}
-    arch = Path(__file__).resolve().as_posix().startswith("/usr/lib/")  # AUR / system package
-    return {"kind": "command", "command": "paru -Syu anidash" if arch else "pipx upgrade anidash"}
+    if _system_package():
+        return {"kind": "command", "command": "paru -Syu anidash"}
+    return {"kind": "command", "command": pipx_command(info["version"], info.get("wheel")) if info else None}
+
+
+def _system_package() -> bool:
+    return Path(__file__).resolve().as_posix().startswith("/usr/lib/")  # AUR / distro package
+
+
+def pipx_command(version: str, wheel: str | None = None) -> str:
+    url = wheel or f"https://github.com/{REPO}/releases/download/v{version}/anidash-{version}-py3-none-any.whl"
+    return f"pipx install --force --system-site-packages {url}"
 
 
 def _github(url: str | None) -> str:

@@ -1,12 +1,18 @@
 # Changelog
 
-## 2.0.0 — unreleased
+## 2.0.0 — unreleased (2.0.0rc1 is the test pre-release)
 
 v2 makes anidash installable by other people, on Linux and Windows.
 
+### Pre-release fixes
+- Installs on Python 3.14+ (no libtorrent wheel there yet): the built-in engine then says how to get libtorrent or to use qBittorrent (#9).
+- Releases fail early when the tag isn't exactly `v` + the app version (#10).
+- Runtime dependencies are capped below their next breaking release (#11).
+- Linux installs come from the release wheel, not PyPI; the README and the update banner say so (#17).
+
 ### New
 - **Windows 10/11** support: per-user installer (no admin; installs WebView2 if missing), Recycle Bin, Credential Manager, players found in Program Files/registry.
-- **Packaging:** pipx (`anidash` on PyPI), AUR PKGBUILD, Windows installer (PyInstaller + Inno Setup), GitHub Actions CI on Linux + Windows.
+- **Packaging:** pipx (from the wheel on each GitHub Release), AUR PKGBUILD, Windows installer (PyInstaller + Inno Setup), GitHub Actions CI on Linux + Windows.
 - **Tray icon** (open, check now, pause, quit) replaces the systemd service; **start at login** via XDG autostart / the Run key. `anidash install-systemd` remains for headless boxes.
 - **First-run setup in the app** (was a terminal wizard):
   - AniList login in a child window with the token captured automatically (no copy-paste). A built-in public client ID can be shipped; users can still use their own.
@@ -18,7 +24,7 @@ v2 makes anidash installable by other people, on Linux and Windows.
 
 ### Updates
 - anidash checks GitHub Releases once a month (Settings → *Check for updates*: monthly / off) and on *Check now*; a banner names the new version. Pre-releases are only offered to people running one.
-- Windows: *Update now* downloads the new installer, checks it against the release's `SHA256SUMS.txt`, installs it silently and restarts anidash. Linux shows the command (`pipx upgrade anidash` or `paru -Syu anidash`).
+- Windows: *Update now* downloads the new installer, checks it against the release's `SHA256SUMS.txt`, installs it silently and restarts anidash. Linux shows the command (a pipx reinstall from the new release's wheel, or `paru -Syu anidash`).
 - Code signing policy and privacy policy: [docs/code-signing-policy.md](docs/code-signing-policy.md). winget manifest templates in `packaging/winget/`.
 
 ### Player choice

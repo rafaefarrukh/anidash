@@ -67,3 +67,20 @@ def test_downloads_lists_engine_progress(home, monkeypatch, fake_engine):
                          engine.Torrent("b" * 40, "y.mkv", "uploading", 1.0, "/tmp", 0)]
     with client(monkeypatch) as c:
         assert c.get("/api/downloads").json() == [{"name": "x.mkv", "progress": 0.5, "speed": "2.5 MB/s", "eta": "1:02"}]
+
+
+def test_builtin_engine_without_libtorrent_says_what_to_do(home, monkeypatch):
+    # Python 3.14+ has no libtorrent wheel: setup must explain, not show a bare ImportError
+    import sys
+    monkeypatch.setitem(sys.modules, "libtorrent", None)  # makes `import libtorrent` raise ImportError
+    monkeypatch.setattr(engine, "_current", None)
+    monkeypatch.setattr(engine, "get", REAL_GET)
+    try:
+        engine.LibtorrentEngine()
+    except engine.EngineUnavailable as e:
+        assert "qBittorrent" in str(e) and "python3.13" in str(e)
+    else:
+        raise AssertionError("expected EngineUnavailable")
+    with client(monkeypatch) as c:
+        dl = c.get("/api/setup").json()["downloads"]
+    assert dl["ok"] is False and dl["error"].startswith("The built-in engine needs libtorrent")
