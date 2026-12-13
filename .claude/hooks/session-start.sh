@@ -6,7 +6,9 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
 
-cd "$CLAUDE_PROJECT_DIR"
+# the repo root from this file's location: CLAUDE_PROJECT_DIR can be a parent folder (e.g. project threads)
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
 [ -d .venv ] || python3 -m venv .venv
 .venv/bin/python -m pip install -q --upgrade pip
 .venv/bin/python -m pip install -q -e ".[dev]" ruff pyinstaller
@@ -18,5 +20,5 @@ if ! command -v qbittorrent-nox >/dev/null 2>&1 && command -v apt-get >/dev/null
     || echo "qbittorrent-nox not installed; the integration test will be skipped" >&2
 fi
 
-echo "export VIRTUAL_ENV=\"$CLAUDE_PROJECT_DIR/.venv\"" >> "$CLAUDE_ENV_FILE"
-echo "export PATH=\"$CLAUDE_PROJECT_DIR/.venv/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+echo "export VIRTUAL_ENV=\"$ROOT/.venv\"" >> "${CLAUDE_ENV_FILE:-/dev/null}"
+echo "export PATH=\"$ROOT/.venv/bin:\$PATH\"" >> "${CLAUDE_ENV_FILE:-/dev/null}"

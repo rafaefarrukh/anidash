@@ -19,6 +19,7 @@ anidash service --no-tray          # run headless, then http://127.0.0.1:8787
 ANIDASH_HOME=/tmp/x anidash ...    # isolate all data in one folder
 ```
 The SessionStart hook (`.claude/hooks/session-start.sh`) creates `.venv` with `-e ".[dev]"`, ruff and pyinstaller, and puts it on PATH.
+Sessions whose project folder is the *parent* of this checkout (e.g. project threads) don't load `.claude/settings.json`, so the hook never runs: if `.venv` is missing, run `CLAUDE_CODE_REMOTE=true bash .claude/hooks/session-start.sh` and `. .venv/bin/activate`.
 
 ## Windows can't be run here
 This container is Linux. Windows-only code (`winreg`, `os.startfile`, `msvcrt`, ctypes Win32 calls, Inno Setup, PyInstaller output) is verified by the **Windows CI jobs**: push, then read the run with the GitHub MCP tools (`actions_list`, `get_job_logs`). Guard Windows imports behind `sys.platform == "win32"` and unit-test the logic with monkeypatching so it also runs on Linux. Anything that truly needs a human on Windows goes in the phase's "manual Windows checks" list in `docs/PLAN.md` — never claim it was tested.
