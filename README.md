@@ -4,7 +4,7 @@ anidash follows your AniList **Watching** list. When a new episode airs, it find
 
 Linux and Windows 10/11. Everything runs on your computer; the dashboard is only reachable from it.
 
-![anidash Season page](design/screenshot-season.png)
+![anidash Watching page](design/screenshot-watching.png)
 
 ## Install
 
@@ -41,4 +41,4 @@ anidash checks for updates monthly. On Windows, *Update now* installs the new ve
 - [User guide](docs/USER-GUIDE.md): how anidash picks releases, where files live, the command line, the Windows FAQ, troubleshooting and security.
 - [Changelog](CHANGELOG.md) · [Developing anidash](docs/DEVELOPMENT.md) · [Code signing and privacy policy](docs/code-signing-policy.md)
 
-MIT licence. Bundles React (MIT) and the Archivo font (SIL OFL 1.1).
+MIT licence. Bundles React (MIT), Bootstrap Icons (MIT), and the Lexend, Ubuntu and Noto Sans Mono fonts (SIL OFL 1.1 / Ubuntu Font Licence).

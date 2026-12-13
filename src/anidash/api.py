@@ -46,7 +46,6 @@ TOKEN = ""
 PORT = 0
 ALLOWED_ORIGINS: set[str] = set()
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
-_season_cache: dict[tuple, tuple[float, list]] = {}
 _account_cache: dict = {}
 STATE = {"v1_conflict": False, "no_webview": False}  # no_webview: the window process fell back to the browser
 
@@ -188,6 +187,7 @@ def track(mid: int):
     except anilist.AniListError as e:
         raise HTTPException(502, str(e))
     _bg(jobs.sync_schedule, [mid])  # rate-limited AniList calls; don't hold the request open
+    forget_list()  # its status is Watching now
     return {"ok": True}
 
 
@@ -274,6 +274,7 @@ def remove(mid: int, body: Removal):
             db.event("warn", f"Could not move {folder} to the Trash: {e}", mid)
     db.x("DELETE FROM anime WHERE anilist_id=?", mid)
     db.event("info", f"Removed {a['title_en'] or a['title_romaji']} · AniList → {body.status.title()}, files moved to Trash")
+    forget_list()
     return {"ok": True}
 
 
@@ -296,25 +297,80 @@ def cancel(mid: int, n: int):
     return {"ok": True}
 
 
-# -- season browse ----------------------------------------------------------
-@app.get("/api/season")
-def season(season: str | None = None, year: int | None = None):
-    cs, cy = current_season()
-    season, year = (season or cs).upper(), year or cy
-    if season not in ("WINTER", "SPRING", "SUMMER", "FALL") or not 1990 <= year <= 2100:
-        raise HTTPException(422)
-    key, now = (season, year), time.time()
-    if key not in _season_cache or now - _season_cache[key][0] > 900:
+# -- Discover / My list ----------------------------------------------------
+CACHE_TTL = 600
+_cache: dict[tuple, tuple[float, object]] = {}
+MEDIA_FORMATS = ("TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC")
+MEDIA_STATUSES = ("RELEASING", "FINISHED", "NOT_YET_RELEASED", "CANCELLED", "HIATUS")
+
+
+def _cached(key: tuple, fn):
+    """AniList is rate-limited (shared with the background jobs): the same query within 10 min is answered locally."""
+    now = time.time()
+    if key not in _cache or now - _cache[key][0] > CACHE_TTL:
         try:
-            _season_cache[key] = (now, anilist.season(season, year))
-        except (anilist.AniListError, anilist.AuthError) as e:
-            db.event("warn", f"Season browse failed: {e}")
+            _cache[key] = (now, fn())
+        except anilist.AuthError as e:
+            raise HTTPException(401, str(e))
+        except anilist.AniListError as e:
             raise HTTPException(502, str(e))
-    tracked = {r["anilist_id"] for r in db.q("SELECT anilist_id FROM anime")}
-    return [{"id": m["id"], "en": m["title"].get("english") or m["title"]["romaji"], "romaji": m["title"]["romaji"],
-             "airs_at": ms((m.get("nextAiringEpisode") or {}).get("airingAt")), "tracked": m["id"] in tracked,
-             "list_status": (m.get("mediaListEntry") or {}).get("status")}
-            for m in _season_cache[key][1]]
+    return _cache[key][1]
+
+
+def forget_list() -> None:
+    for k in [k for k in _cache if k[0] == "mylist"]:
+        del _cache[k]
+
+
+def _date(d: dict | None) -> str | None:
+    if not d or not d.get("year"):
+        return None
+    return "-".join(f"{v:02d}" for v in (d["year"], d.get("month"), d.get("day")) if v)
+
+
+def card(m: dict, tracked: set) -> dict:
+    t, edges = m.get("title") or {}, (m.get("studios") or {}).get("edges") or []
+    return {"id": m["id"], "en": t.get("english") or t.get("romaji"), "romaji": t.get("romaji"), "native": t.get("native"),
+            "synonyms": m.get("synonyms") or [], "format": m.get("format"), "episodes": m.get("episodes"), "status": m.get("status"),
+            "season": m.get("season"), "year": m.get("seasonYear"), "start": _date(m.get("startDate")), "end": _date(m.get("endDate")),
+            "studios": [e["node"]["name"] for e in edges if e.get("isMain")], "producers": [e["node"]["name"] for e in edges if not e.get("isMain")],
+            "genres": m.get("genres") or [], "desc": anilist.clean_desc(m.get("description")), "cover": (m.get("coverImage") or {}).get("large"),
+            "url": m.get("siteUrl") or f"https://anilist.co/anime/{m['id']}", "tracked": m["id"] in tracked,
+            "list_status": (m.get("mediaListEntry") or {}).get("status")}
+
+
+def _tracked() -> set:
+    return {r["anilist_id"] for r in db.q("SELECT anilist_id FROM anime")}
+
+
+@app.get("/api/discover")
+def discover(q: str = "", page: int = 1, format: str | None = None, status: str | None = None, season: str | None = None,
+             year: int | None = None, genre: str | None = None, sort: str = "popularity"):
+    if (format and format not in MEDIA_FORMATS) or (status and status not in MEDIA_STATUSES) or \
+            (season and season not in ("WINTER", "SPRING", "SUMMER", "FALL")) or sort not in anilist.SORTS or not 1 <= page <= 50:
+        raise HTTPException(422, "bad filter")
+    q = q.strip()[:100]
+    args = dict(q=q, page=page, format=format, status=status, season=season, year=year, genre=genre, sort=sort)
+    r = _cached(("discover", *args.values()), lambda: anilist.search(**args))
+    tracked = _tracked()
+    return {"items": [card(m, tracked) for m in r["media"]], "has_next": r["has_next"]}
+
+
+@app.get("/api/mylist")
+def mylist(refresh: bool = False):
+    if refresh:
+        forget_list()
+    uid = _cached(("viewer",), lambda: anilist.viewer()["id"])
+    entries = _cached(("mylist", uid), lambda: anilist.full_list(uid))
+    tracked = _tracked()
+    return [{**card(e["media"], tracked), "list_status": e["status"], "score": e.get("score"), "progress": e.get("progress") or 0,
+             "started": _date(e.get("startedAt")), "completed": _date(e.get("completedAt")), "updated": ms(e.get("updatedAt"))}
+            for e in entries]
+
+
+@app.get("/api/genres")
+def genre_list():
+    return _cached(("genres",), anilist.genres)
 
 
 # -- playback ---------------------------------------------------------------
@@ -335,6 +391,18 @@ def play(mid: int, n: int):
     if db.setting("progress_sync") == "play":
         _bg(jobs.mark_watched, mid, n, "played")  # AniList may be slow or rate-limited: don't hold up playback
     return {"ok": True, "player": used, "label": player.LABELS.get(used, used), "hint": player.wants_hint(used)}
+
+
+@app.post("/api/library/open")
+def open_library():
+    path = Path(db.setting("library_path")).expanduser()
+    if not path.is_dir():
+        raise HTTPException(404, f"{path} doesn't exist yet")
+    try:
+        player.open_folder(path)
+    except OSError as e:
+        raise HTTPException(500, str(e))
+    return {"ok": True}
 
 
 @app.post("/api/watched/{mid}/{n}")
@@ -465,7 +533,7 @@ def _bool(v) -> bool:
 
 EDITABLE = {"library_path": str, "retention_days": int, "fallback_hours": int, "poll_minutes": int, "give_up_days": int,
             "backlog": _bool, "engine": str, "managed_trash_days": int, "library_ack": str, "nyaa_base": str, "qbit_url": str, "qbit_username": str, "player": str, "player_path": str, "player_args": str, "update_check": str,
-            "anilist_client_id": str, "progress_sync": str}
+            "anilist_client_id": str, "progress_sync": str, "theme": str}
 PROGRESS_SYNC = ("play", "download", "never")
 RANGES = {"managed_trash_days": (0, 365), "retention_days": (1, 365), "fallback_hours": (0, 168), "poll_minutes": (5, 720), "give_up_days": (1, 60)}
 
@@ -498,6 +566,8 @@ def patch_settings(body: dict):
             raise HTTPException(422, f"{k} must be an http(s) URL")
     if "update_check" in clean and clean["update_check"] not in ("monthly", "off"):
         raise HTTPException(422, "update_check must be monthly or off")
+    if "theme" in clean and clean["theme"] not in ("light", "dark", "system"):
+        raise HTTPException(422, "theme must be light, dark or system")
     if "progress_sync" in clean and clean["progress_sync"] not in PROGRESS_SYNC:
         raise HTTPException(422, f"progress_sync must be one of {', '.join(PROGRESS_SYNC)}")
     if "player" in clean and clean["player"] not in player.CHOICES:

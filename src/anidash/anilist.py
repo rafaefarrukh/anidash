@@ -126,16 +126,44 @@ def media(mid: int) -> dict:
     return gql(f"query($id:Int){{ Media(id:$id, type:ANIME){{ {MEDIA_AUTH} }} }}", {"id": mid})["Media"]
 
 
-def season(season: str, year: int, pages: int = 3) -> list[dict]:
-    out = []
-    for p in range(1, pages + 1):
-        d = gql("""query($s:MediaSeason,$y:Int,$p:Int){ Page(page:$p, perPage:25){ pageInfo{ hasNextPage }
-          media(season:$s, seasonYear:$y, type:ANIME, isAdult:false, sort:POPULARITY_DESC, format_in:[TV,TV_SHORT,ONA]){
-            id title{ english romaji } episodes nextAiringEpisode{ episode airingAt } mediaListEntry{ status } } } }""", {"s": season, "y": year, "p": p})["Page"]
-        out += d["media"]
-        if not d["pageInfo"]["hasNextPage"]:
+# Discover / My list: everything the row cards show
+MEDIA_CARD = """id siteUrl title { english romaji native } synonyms format episodes status season seasonYear genres
+  startDate { year month day } endDate { year month day } description(asHtml: false) coverImage { large }
+  studios { edges { isMain node { name } } }"""
+SORTS = {"popularity": "POPULARITY_DESC", "score": "SCORE_DESC", "newest": "START_DATE_DESC", "title": "TITLE_ROMAJI"}
+
+
+def search(q: str = "", page: int = 1, format: str | None = None, status: str | None = None, season: str | None = None,
+           year: int | None = None, genre: str | None = None, sort: str = "popularity") -> dict:
+    """One page of AniList's anime search (no adult titles). Null filters are ignored by AniList.
+    Uses the token when there is one, so cards can show your list status."""
+    sorts = (["SEARCH_MATCH"] if q else []) + [SORTS.get(sort, "POPULARITY_DESC")]
+    token = vault.get("anilist_token")
+    d = gql(f"""query($q:String,$p:Int,$f:[MediaFormat],$st:MediaStatus,$s:MediaSeason,$y:Int,$g:[String],$sort:[MediaSort]){{
+        Page(page:$p, perPage:20){{ pageInfo{{ hasNextPage }}
+          media(search:$q, type:ANIME, isAdult:false, format_in:$f, status:$st, season:$s, seasonYear:$y, genre_in:$g, sort:$sort){{
+            {MEDIA_CARD} {"mediaListEntry { status }" if token else ""} }} }} }}""",
+            {"q": q or None, "p": page, "f": [format] if format else None, "st": status, "s": season, "y": year,
+             "g": [genre] if genre else None, "sort": sorts}, auth=bool(token))["Page"]
+    return {"media": d["media"], "has_next": d["pageInfo"]["hasNextPage"]}
+
+
+def full_list(user_id: int) -> list[dict]:
+    """Every entry on the user's anime list, all statuses, in chunks of 500."""
+    out, chunk = [], 1
+    while chunk < 20:
+        d = gql(f"""query($u:Int,$c:Int){{ MediaListCollection(userId:$u, type:ANIME, chunk:$c, perChunk:500){{ hasNextChunk
+            lists{{ isCustomList entries{{ status score progress updatedAt startedAt{{ year month day }} completedAt{{ year month day }}
+              media{{ {MEDIA_CARD} }} }} }} }} }}""", {"u": user_id, "c": chunk})["MediaListCollection"]
+        out += [e for lst in d["lists"] if not lst.get("isCustomList") for e in lst["entries"]]
+        if not d["hasNextChunk"]:
             break
+        chunk += 1
     return out
+
+
+def genres() -> list[str]:
+    return gql("query { GenreCollection }", auth=False)["GenreCollection"]
 
 
 def current_list(user_id: int) -> list[dict]:

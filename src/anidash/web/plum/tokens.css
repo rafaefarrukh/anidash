@@ -1,0 +1,347 @@
+/* Plum design system tokens (Rafae Farrukh), copied from its tokens.css. Fonts: fonts/ (OFL / Ubuntu Font Licence). */
+:root, [data-theme="light"] {
+  --mauve-0: #ffffff; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-50: #f7f5fa; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-100: #eee9f4; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-150: #e6e0ee; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-200: #dcd4e6; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-400: #a39bae; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-500: #8a8296; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-600: #5f5869; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --mauve-900: #231d2b; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --forest-700: #2d6a3e; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --forest-500: #4e9c79; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --forest-300: #9bbf8f; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --forest-100: #e3efe5; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-900: #3a2a4a; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-800: #4a2e63; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-700: #5b3a78; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-500: #8d6bb0; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-300: #c3a6d8; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-200: #e6ddf1; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --plum-100: #eee7f4; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --maroon-800: #80263a; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --maroon-700: #8a2b36; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --maroon-500: #b5525e; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --maroon-100: #f6e3e5; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --ochre-700: #8a5a00; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --ochre-500: #c9922e; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --ochre-300: #e3c27a; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --ochre-100: #fbefd3; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --slate-700: #2f5f7a; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --slate-500: #3f8fa0; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --slate-300: #9fc6cf; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --slate-100: #e2edf3; /* Base palette, fixed in both themes. Use it through a semantic token. */
+  --bg: var(--mauve-50); /* Page background behind cards and panels. */
+  --surface: var(--mauve-0); /* Cards, tables, dialogs, drawers, sidebars. Charts always sit on this. */
+  --surface-2: var(--mauve-100); /* Hovered rows, inset panels, wells, code blocks in prose. */
+  --fg: var(--mauve-900); /* Body text and figures on bg, surface, surface-2. */
+  --fg-muted: var(--mauve-600); /* Secondary text, captions, axis labels on bg, surface, surface-2. */
+  --table-header: var(--mauve-200); /* Table header ground. fg-muted and fg read on it. */
+  --table-stripe: var(--mauve-50); /* Alternate (even) table rows; dialog footers; preset rails. */
+  --border: var(--mauve-200); /* Hairlines between rows and around cards. Decorative only (below 3:1). */
+  --border-strong: var(--mauve-500); /* Input and control outlines; 3:1 or more on surface in both themes. */
+  --navbar: var(--plum-200); /* Top-bar ground: the pale purple chrome (deep plum in dark). Text on it is on-navbar. */
+  --navbar-edge: var(--plum-300); /* Hairline under the navbar. */
+  --on-navbar: var(--mauve-900); /* Text and icons on navbar. */
+  --navbar-hover: var(--plum-100); /* Navbar link hover. */
+  --primary: var(--plum-700); /* Primary buttons, active tab, links, selected state. Never a status colour. */
+  --primary-hover: var(--plum-800); /* Primary button hover/pressed. */
+  --primary-soft: var(--plum-100); /* Selected row, active chip, primary-tinted ground. primary text reads on it. */
+  --on-primary: var(--mauve-0); /* Text on a primary fill (white in light, ink in dark). */
+  --accent: var(--plum-700); /* The headline figure and any single emphasised number. Same hue as primary. */
+  --positive: var(--forest-700); /* Good outcome or increase that is good: text and icons, with a + sign, ▲ or a word. */
+  --positive-soft: var(--forest-100); /* Ground behind positive badges and success callouts. */
+  --negative: var(--maroon-700); /* Bad outcome or increase that is bad: text and icons, with a − sign, ▼ or a word. */
+  --negative-soft: var(--maroon-100); /* Ground behind negative badges and error callouts. */
+  --state-warn: var(--ochre-700); /* Needs a look: near a limit, stale, incomplete. Text and icon. */
+  --state-warn-soft: var(--ochre-100); /* Warn badge and callout ground. */
+  --state-over: var(--maroon-700); /* Over a limit, failed, blocked. Text and icon. */
+  --state-over-soft: var(--maroon-100); /* Over/error badge ground. */
+  --state-edited: var(--slate-700); /* Changed-by-hand marker, draft, in-review: text and icon. */
+  --state-edited-soft: var(--slate-100); /* Edited badge ground. */
+  --state-neutral: var(--mauve-600); /* Read-only, archived, inactive: text and icon. */
+  --state-neutral-soft: var(--mauve-100); /* Neutral badge and read-only row ground. */
+  --success: var(--forest-700); /* Success alerts, valid fields. Same as positive. */
+  --warning: var(--ochre-700); /* Warning alerts. Same as state-warn. */
+  --danger: var(--maroon-700); /* Errors, destructive actions, invalid fields. Same as negative. */
+  --info: var(--slate-700); /* Neutral notices and background work. */
+  --info-soft: var(--slate-100); /* Ground behind info callouts and busy bars. */
+  --disabled-fg: var(--mauve-400); /* Disabled control text and icons (exempt from contrast; pair with a not-allowed cursor). */
+  --disabled-bg: var(--mauve-100); /* Disabled control ground. */
+  --invalid: var(--maroon-700); /* Invalid input border and its error text. */
+  --invalid-soft: var(--maroon-100); /* Ground behind an invalid input's message block. */
+  --backdrop: rgba(35,29,43,0.40); /* Dialog and drawer backdrop. */
+  --focus: var(--plum-500); /* Keyboard focus ring, 2px outside a 2px surface gap; 3:1 or more on bg and surface. */
+  --inverse: var(--mauve-900); /* Inverted ground for toasts and chart tooltips (dark in light, light in dark). */
+  --on-inverse: var(--mauve-0); /* Text on inverse. */
+  --inverse-accent: var(--plum-300); /* Links and ghost buttons on inverse. */
+  --inverse-hover: var(--mauve-600); /* Hover ground on inverse; toast timer track. */
+  --code-bg: var(--mauve-900); /* Log and terminal panel ground: dark in both themes. */
+  --code-fg: var(--mauve-100); /* Log text on code-bg. */
+  --code-muted: var(--mauve-400); /* Timestamps and dimmed commands on code-bg. */
+  --code-ok: var(--forest-300); /* OK status word on code-bg. */
+  --code-warn: var(--ochre-300); /* WARN status word on code-bg. */
+  --code-fail-bg: var(--maroon-700); /* FAILED status pill ground on code-bg. */
+  --code-fail-fg: var(--maroon-100); /* FAILED status pill text. */
+  --chart-positive: var(--forest-500); /* Good series in a good/bad pair (gain, under target). Lighter than chart-negative so the pair separates for colour-blind readers. */
+  --chart-negative: var(--maroon-800); /* Bad series in a good/bad pair (loss, over target). */
+  --chart-accent: var(--plum-700); /* The single highlighted series or line (net, total trend). */
+  --chart-total: var(--plum-900); /* Totals in waterfall/bridge charts. */
+  --chart-1: var(--plum-700); /* Series 1. */
+  --chart-2: var(--ochre-500); /* Series 2. */
+  --chart-3: var(--slate-500); /* Series 3. */
+  --chart-4: var(--maroon-500); /* Series 4. */
+  --chart-5: var(--plum-900); /* Series 5. */
+  --chart-6: var(--ochre-300); /* Series 6. */
+  --chart-7: var(--slate-300); /* Series 7. */
+  --chart-8: var(--ochre-700); /* Series 8. */
+  --chart-other: var(--mauve-400); /* The 'Other' series past 8. */
+  --chart-grid: var(--mauve-100); /* Gridlines. */
+  --chart-axis: var(--mauve-200); /* Axis lines and ticks. */
+  --chart-ink: var(--mauve-600); /* Axis labels and annotations. */
+  --chart-band: var(--plum-100); /* Expected-range bands, target regions, highlighted periods. */
+  --shadow-sm: 0 1px 2px rgba(35,29,43,0.06); /* Cards at rest (optional; borders do most of the work). */
+  --shadow-md: 0 4px 12px rgba(35,29,43,0.10); /* Menus, popovers, toast. */
+  --shadow-lg: 0 12px 32px rgba(35,29,43,0.16); /* Dialogs and drawers. */
+}
+[data-theme="dark"] {
+  --bg: #16121b;
+  --surface: #1f1a26;
+  --surface-2: #2a2432;
+  --fg: #f1ecf6;
+  --fg-muted: #b4abbf;
+  --table-header: #352e3f;
+  --table-stripe: #1b1621;
+  --border: #3a3245;
+  --border-strong: #827693;
+  --navbar: #2b2138;
+  --navbar-edge: #4a3a5c;
+  --on-navbar: #f1ecf6;
+  --navbar-hover: #382a49;
+  --primary: #c3a6d8;
+  --primary-hover: #d6c1e6;
+  --primary-soft: #3a2d4a;
+  --on-primary: #231d2b;
+  --accent: #c3a6d8;
+  --positive: #86cfa0;
+  --positive-soft: #1d3326;
+  --negative: #f2939f;
+  --negative-soft: #3e1f27;
+  --state-warn: #e8bb66;
+  --state-warn-soft: #3a2c12;
+  --state-over: #f2939f;
+  --state-over-soft: #3e1f27;
+  --state-edited: #8fc6d8;
+  --state-edited-soft: #1b2e37;
+  --state-neutral: #b4abbf;
+  --state-neutral-soft: #2a2432;
+  --success: var(--positive);
+  --warning: var(--state-warn);
+  --danger: var(--negative);
+  --info: #8fc6d8;
+  --info-soft: #1b2e37;
+  --disabled-fg: #6c6477;
+  --disabled-bg: #26202d;
+  --invalid: var(--negative);
+  --invalid-soft: #3e1f27;
+  --backdrop: rgba(6,4,8,0.64);
+  --focus: #b28fd4;
+  --inverse: #ece6f2;
+  --on-inverse: #231d2b;
+  --inverse-accent: var(--plum-700);
+  --inverse-hover: var(--mauve-200);
+  --code-bg: #0e0b12;
+  --code-fg: var(--mauve-100);
+  --code-muted: var(--mauve-400);
+  --code-ok: var(--forest-300);
+  --code-warn: var(--ochre-300);
+  --code-fail-bg: var(--maroon-700);
+  --code-fail-fg: var(--maroon-100);
+  --chart-positive: #7fcf9c;
+  --chart-negative: #c4475b;
+  --chart-accent: #c3a6d8;
+  --chart-total: #e6ddf1;
+  --chart-1: #b896d6;
+  --chart-2: #e0a840;
+  --chart-3: #5fb3c4;
+  --chart-4: #e07a88;
+  --chart-5: #ece4f4;
+  --chart-6: #a07a3c;
+  --chart-7: #3f7e8c;
+  --chart-8: #f0cf8a;
+  --chart-other: #7a7285;
+  --chart-grid: #2e2737;
+  --chart-axis: #40374b;
+  --chart-ink: #b4abbf;
+  --chart-band: #2f2540;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.30);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.40);
+  --shadow-lg: 0 12px 32px rgba(0,0,0,0.50);
+}
+:root {
+  --space-0: 0px; /* None. */
+  --space-1: 2px; /* Icon-to-text hairline gaps. */
+  --space-2: 4px; /* Badge padding, tight inline gaps. */
+  --space-3: 8px; /* Control padding, gap inside toolbars. */
+  --space-4: 12px; /* Table cell padding (compact), card inner gap. */
+  --space-5: 16px; /* Card padding, gap between cards. */
+  --space-6: 24px; /* Gap between page sections. */
+  --space-7: 32px; /* Page header bottom margin. */
+  --space-8: 48px; /* Empty-state padding, gap between page bands. */
+  --size-row-compact: 32px; /* Table row, compact density (default). */
+  --size-row-comfortable: 40px; /* Table row, comfortable density. */
+  --size-control: 32px; /* Buttons, inputs, selects. */
+  --size-navbar: 52px; /* Navbar height. */
+  --size-sidebar: 272px; /* Sidebar width. */
+  --size-drawer: 420px; /* Side drawer width. */
+  --space-9: 64px; /* Section spacing on landing pages and long documents. */
+  --space-10: 96px; /* Hero padding and the gap between landing-page sections. */
+  --size-measure: 680px; /* Max width of a reading column (about 70 characters of body-lg). */
+  --size-page: 1200px; /* Max content width of a page. */
+  --radius-sm: 4px; /* Badges, key chips, progress bars, chart bars. */
+  --radius-control: 5px; /* Every control: buttons, tabs, inputs, search, selects, date pickers. One value so a toolbar lines up. */
+  --radius-md: 6px; /* Cards, menus, code blocks, images in prose. */
+  --radius-lg: 8px; /* Dialogs, drawers, toasts, hero panels. */
+  --radius-chip: 10px; /* Filter and tag chips (28px tall). */
+  --z-dropdown: 1000; /* Dropdown menus, date picker. */
+  --z-sticky: 1020; /* Sticky table header and toolbar. */
+  --z-drawer: 1045; /* Side drawer (offcanvas). */
+  --z-dialog: 1055; /* Dialogs (modal). */
+  --z-toast: 1090; /* Toasts, above everything. */
+  --font-sans: "Ubuntu", system-ui, sans-serif;
+  --font-display: "Lexend", "Ubuntu", system-ui, sans-serif;
+  --font-mono: "Noto Sans Mono", ui-monospace, monospace;
+  --text-display: 500 44px/48px var(--font-display); /* Hero titles on landing pages, posters, covers, title slides. One per view. */
+  --text-title: 500 30px/36px var(--font-display); /* Document titles, section-opening slides, page heroes in apps. */
+  --text-heading: 500 22px/28px var(--font-display); /* Page titles in apps; H2 in documents. */
+  --text-section-title: 500 16px/22px var(--font-display); /* Card titles, H3, dialog titles. */
+  --text-eyebrow: 500 12px/16px var(--font-display); /* Uppercase labels above figures and card groups. */
+  --text-body-lg: 400 16px/26px var(--font-sans); /* Body copy anywhere people read paragraphs: docs, reports, sites. */
+  --text-body: 400 14px/20px var(--font-sans); /* Default UI text, inputs, table cells. */
+  --text-body-sm: 400 13px/18px var(--font-sans); /* Secondary lines, toolbars, form labels. */
+  --text-caption: 400 12px/16px var(--font-sans); /* Captions, axis labels, badge text. Never smaller. */
+  --text-headline-figure: 500 36px/40px var(--font-sans); /* The one figure a page or slide leads with. Ubuntu, tabular. */
+  --text-kpi: 500 28px/32px var(--font-sans); /* KPI card values. Ubuntu, tabular. Never Lexend. */
+  --text-number: 500 14px/20px var(--font-sans); /* Numbers in tables, right-aligned, tabular. */
+  --text-code: 400 13px/20px var(--font-mono); /* Inline code, code blocks, equations-as-text, logs. */
+}
+.display {
+  font-family: var(--font-display);
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.title {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.heading {
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.section-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.eyebrow {
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.body-lg {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 26px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body-sm {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.headline-figure {
+  font-family: var(--font-sans);
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.kpi {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.number {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+@font-face {
+  font-family: "Ubuntu";
+  src: url("fonts/Ubuntu-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Ubuntu";
+  src: url("fonts/Ubuntu-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Lexend";
+  src: url("fonts/Lexend-Variable.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Mono";
+  src: url("fonts/NotoSansMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

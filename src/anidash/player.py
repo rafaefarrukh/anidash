@@ -155,6 +155,17 @@ def play(path: Path) -> str:
     return "default"
 
 
+def open_folder(path: Path) -> None:
+    """The library folder in the file manager (Explorer, or the desktop's default via xdg-open / open)."""
+    if IS_WIN:
+        os.startfile(str(path))  # noqa: S606 - a folder opens in Explorer
+        return
+    opener = shutil.which("xdg-open") or shutil.which("open")
+    if not opener:
+        raise FileNotFoundError("No file manager found (xdg-open is missing)")
+    subprocess.Popen([opener, str(path)], **_detach_kwargs())
+
+
 def wants_hint(used: str) -> bool:
     """Auto fell back to Windows' own player, whose subtitle rendering is poor: suggest VLC (once)."""
     return IS_WIN and used == "default" and db.setting("player") == "auto" and not db.setting("player_hint_dismissed")

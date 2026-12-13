@@ -75,7 +75,7 @@ Finishing sets `setup_done` and runs `sync_schedule` (imports the Watching list)
 
 ## 7. API additions
 `GET /api/health` → `{app, version, setup_done, v1_conflict, paused, no_webview}` · `POST /api/ui/show`, `POST /api/ui/no-webview` (the Windows window process fell back to the browser; the dashboard shows a one-time WebView2 notice) and `/dismiss`, `GET /api/ui/seq` (the window raises itself when the seq changes) · `POST /api/app/quit`, `POST /api/app/pause` · `GET /api/setup` · `GET /api/setup/qbit` · `POST /api/setup/qbit/auto {index}` · `GET|POST /api/setup/qbit/interface(s)` · `POST /api/setup/finish` · `POST /api/settings/test-qbit {url, username, password}` (tests and saves) · `POST /api/account/token {token, expires_in}`. Other changes:
-- `/api/season` defaults to the current season, returns `airs_at` (ms) and the AniList `list_status`, and returns 502 on AniList errors (v1 returned `[]`).
+- 2.1 removed `/api/season`. `GET /api/discover?q&format&status&season&year&genre&sort&page` (AniList search, validated filters, `{items, has_next}`), `GET /api/mylist?refresh=1` (the user's whole list with status, score, progress and dates) and `GET /api/genres` replace it. AniList answers are cached in memory for 10 minutes; Track, remove and `refresh=1` drop the list cache. AniList auth errors give 401, other AniList errors 502.
 - `/api/anime` returns `airs_at` (ms) instead of a server-formatted label; the browser formats it in local time.
 
 ## 8. Packaging
@@ -90,7 +90,7 @@ Finishing sets `setup_done` and runs `sync_schedule` (imports the Watching list)
 
 ## 9. Before the first public release
 1. ~~Register the public AniList client and set `PUBLIC_CLIENT_ID`.~~ Done: 55203.
-2. Confirm the license (MIT assumed) and that bundling Archivo (OFL) and React (MIT) is noted.
+2. Confirm the license (MIT assumed) and that bundling React (MIT), Bootstrap Icons (MIT) and the Plum fonts (Lexend and Noto Sans Mono, OFL; Ubuntu, Ubuntu Font Licence; licences in `web/plum/fonts/`) is noted.
 3. Verify the AUR dependency names; fill in `sha256sums` with `updpkgsums`.
 4. ~~PyPI trusted publisher.~~ Not used: Linux installs come from the release wheel. `release.yml` keeps the opt-in `PUBLISH_PYPI` job in case that changes.
 5. Manual test on real desktops: KDE + GNOME (with and without the AppIndicator extension), and Windows 11 per the *manual Windows checks* of each phase in `docs/PLAN.md` (M5).
