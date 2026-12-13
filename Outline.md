@@ -90,7 +90,7 @@ Finishing sets `setup_done` and runs `sync_schedule` (imports the Watching list)
 
 ## 9. Before the first public release
 1. ~~Register the public AniList client and set `PUBLIC_CLIENT_ID`.~~ Done: 55203.
-2. Confirm the license (MIT assumed) and that bundling Archivo (OFL) and React (MIT) is noted.
+2. Confirm the license (MIT assumed) and that bundling React (MIT), Bootstrap Icons (MIT) and the Plum fonts (Lexend and Noto Sans Mono, OFL; Ubuntu, Ubuntu Font Licence; licences in `web/plum/fonts/`) is noted.
 3. Verify the AUR dependency names; fill in `sha256sums` with `updpkgsums`.
 4. ~~PyPI trusted publisher.~~ Not used: Linux installs come from the release wheel. `release.yml` keeps the opt-in `PUBLISH_PYPI` job in case that changes.
 5. Manual test on real desktops: KDE + GNOME (with and without the AppIndicator extension), and Windows 11 per the *manual Windows checks* of each phase in `docs/PLAN.md` (M5).

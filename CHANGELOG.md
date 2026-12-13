@@ -3,6 +3,12 @@
 ## 2.1.0 — unreleased
 
 - New setting *Update AniList progress*: when you play an episode in anidash (new default), when it downloads (the old behaviour), or never. The Library marks watched episodes and has a *Mark watched* button for episodes you played elsewhere.
+- New look: the dashboard uses the Plum design system, in Light (default) or Dark (moon button in the top bar, or Settings → General → Theme, which can also follow your system). Every state shows an icon and a word.
+- Pages are renamed and get icons: Watching (was Season), Library, Activity, Settings. The top bar's middle holds each page's actions: Sync AniList and Probe all on Watching, Open folder on Library, Poll releases and Sync AniList on Activity.
+- Sync AniList is one action: it re-reads your Watching list and schedules, then resends failed progress updates (it replaces Sync schedule and AniList retry).
+- Watching: Remove mode is gone (each row has ✕), and so are the season selector and the Not tracked list.
+- Activity: the per-job Run now buttons are gone; the schedule is shown for information. Check for updates lives in Settings → About.
+- Settings is split into sections (General, Library, Downloads, Releases, AniList, About), with rarely used fields under Advanced and a Save bar that appears only when something changed.
 - The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
 
 ## 2.0.0 — unreleased (2.0.0rc1 is the test pre-release)

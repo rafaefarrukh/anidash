@@ -15,10 +15,12 @@ Finishing imports the shows on your AniList Watching list.
 
 ## Using the dashboard
 
-- **Season:** browse a season and **Track** shows (this sets them to Watching on AniList). For each show, press **Probe Nyaa** to see which groups and resolutions exist, pick preference 1 and 2, then **Save**. Nothing downloads for a show until it has a preference.
-- **Library:** *Today* lists the last 24 hours. **Play** opens the newest episode. Each episode shows how many days are left before it goes to the Trash.
-- **Activity:** downloads in progress, the scheduled jobs (with **Run now**) and the log.
-- **Remove a show:** turn on *Remove mode*, press ✕, then choose an AniList status and score. AniList is updated first, and if that fails nothing is deleted.
+- **Watching:** the shows anidash tracks. Select one, press **Probe Nyaa** to see which groups and resolutions exist, pick preference 1 and 2, then **Save**. Nothing downloads for a show until it has a preference. The top bar has **Sync AniList** (re-read your Watching list and schedules, and resend any failed progress updates) and **Probe all**.
+- **Library:** *Today* lists the last 24 hours. **Play** opens an episode; ✓ marks the ones AniList counts as watched, and the check button marks one watched (for episodes you played outside anidash). Each episode shows how many days are left before it goes to the Trash. **Open folder** opens the library in your file manager.
+- **Activity:** downloads in progress, when each background job runs, and the log. **Poll releases** checks Nyaa now.
+- **Remove a show:** press ✕ on its row, then choose an AniList status and score. AniList is updated first, and if that fails nothing is deleted.
+- **AniList progress:** Settings → General → *Update AniList progress*: when you play an episode in anidash (default), when it downloads, or never.
+- **Theme:** Light by default; the moon button in the top bar switches to Dark, and Settings → General can follow your system instead.
 - **Player:** Settings → Player picks what opens episodes: *Auto* (the first of VLC, mpv, MPC-HC, MPC-BE that's installed, else your default player), one of those, your system default, or any program with your own arguments. On Windows, if Auto has to use Windows' own player, anidash suggests installing VLC once, since that player shows anime subtitles badly.
 - **Updates:** anidash checks GitHub Releases once a month (Settings → *Check for updates*, or *Check now*). On Windows, *Update now* downloads the installer, verifies it against the release checksums, installs it and restarts anidash; on Linux the banner shows the command to run (for pipx, a reinstall from the new release's wheel).
 - **Tray icon:** open the dashboard, check for episodes now, pause automation, quit. Closing the window leaves anidash running in the tray.

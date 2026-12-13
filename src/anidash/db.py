@@ -110,6 +110,7 @@ SETTING_DEFAULTS = {
     "give_up_days": 7,
     "backlog": True,                 # fetch already-aired episodes past your AniList progress when tracking
     "nyaa_base": "https://nyaa.si",
+    "theme": "light",                # dashboard theme: light | dark | system (Plum: light unless asked)
     "progress_sync": "play",         # when AniList progress is pushed: play (from anidash) | download | never
     "engine": "builtin",             # builtin (libtorrent) | qbittorrent
     "bt_port": 0,                    # built-in engine's listen port; 0: pick a random high port once

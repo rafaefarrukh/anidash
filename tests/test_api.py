@@ -126,3 +126,19 @@ def test_progress_setting_and_mark_watched(client, monkeypatch):
     monkeypatch.setattr(api.jobs.anilist, "push_progress", lambda mid, n: n)
     assert client.post("/api/watched/7/2", headers=H).json()["progress"] == 2  # works even with "never"
     assert client.get("/api/anime").json()[0]["progress"] == 2
+
+
+def test_theme_setting_and_open_library(client, monkeypatch, home):
+    assert client.get("/api/settings").json()["theme"] == "light"  # Plum: light unless asked
+    assert client.patch("/api/settings", json={"theme": "neon"}, headers=H).status_code == 422
+    assert client.patch("/api/settings", json={"theme": "system"}, headers=H).json()["theme"] == "system"
+    opened = []
+    monkeypatch.setattr(api.player, "open_folder", opened.append)
+    lib = home / "Lib"
+    db.set_settings({"library_path": str(lib)})
+    assert client.post("/api/library/open", headers=H).status_code == 404  # not created yet
+    lib.mkdir()
+    assert client.post("/api/library/open", headers=H).json()["ok"] and opened == [lib]
+    html = client.get("/").text
+    assert "plum/tokens.css" in html and "_ds/" not in html
+    assert client.get("/plum/fonts/Lexend-Variable.woff2").status_code == 200

@@ -337,6 +337,18 @@ def play(mid: int, n: int):
     return {"ok": True, "player": used, "label": player.LABELS.get(used, used), "hint": player.wants_hint(used)}
 
 
+@app.post("/api/library/open")
+def open_library():
+    path = Path(db.setting("library_path")).expanduser()
+    if not path.is_dir():
+        raise HTTPException(404, f"{path} doesn't exist yet")
+    try:
+        player.open_folder(path)
+    except OSError as e:
+        raise HTTPException(500, str(e))
+    return {"ok": True}
+
+
 @app.post("/api/watched/{mid}/{n}")
 def watched(mid: int, n: int):
     """Library's Mark watched: for episodes played outside anidash. Works whatever progress_sync says."""
@@ -465,7 +477,7 @@ def _bool(v) -> bool:
 
 EDITABLE = {"library_path": str, "retention_days": int, "fallback_hours": int, "poll_minutes": int, "give_up_days": int,
             "backlog": _bool, "engine": str, "managed_trash_days": int, "library_ack": str, "nyaa_base": str, "qbit_url": str, "qbit_username": str, "player": str, "player_path": str, "player_args": str, "update_check": str,
-            "anilist_client_id": str, "progress_sync": str}
+            "anilist_client_id": str, "progress_sync": str, "theme": str}
 PROGRESS_SYNC = ("play", "download", "never")
 RANGES = {"managed_trash_days": (0, 365), "retention_days": (1, 365), "fallback_hours": (0, 168), "poll_minutes": (5, 720), "give_up_days": (1, 60)}
 
@@ -498,6 +510,8 @@ def patch_settings(body: dict):
             raise HTTPException(422, f"{k} must be an http(s) URL")
     if "update_check" in clean and clean["update_check"] not in ("monthly", "off"):
         raise HTTPException(422, "update_check must be monthly or off")
+    if "theme" in clean and clean["theme"] not in ("light", "dark", "system"):
+        raise HTTPException(422, "theme must be light, dark or system")
     if "progress_sync" in clean and clean["progress_sync"] not in PROGRESS_SYNC:
         raise HTTPException(422, f"progress_sync must be one of {', '.join(PROGRESS_SYNC)}")
     if "player" in clean and clean["player"] not in player.CHOICES:
