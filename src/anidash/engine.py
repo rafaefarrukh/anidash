@@ -198,8 +198,10 @@ class LibtorrentEngine:
         s = {"user_agent": f"anidash/{__version__} libtorrent/{lt.__version__}",
              "alert_mask": int(lt.alert_category.error | lt.alert_category.status | lt.alert_category.storage),
              "enable_dht": True, "enable_lsd": True, "enable_upnp": True, "enable_natpmp": True,
-             "out_enc_policy": int(lt.enc_policy.enabled), "in_enc_policy": int(lt.enc_policy.enabled),
-             "allowed_enc_level": int(lt.enc_level.both),
+             # pe_* names: the bare aliases (enabled, both) are deprecated and missing from distro builds
+             # without deprecated functions (Arch's libtorrent-rasterbar)
+             "out_enc_policy": int(lt.enc_policy.pe_enabled), "in_enc_policy": int(lt.enc_policy.pe_enabled),
+             "allowed_enc_level": int(lt.enc_level.pe_both),
              "listen_interfaces": listen, "outgoing_interfaces": ip or ""}
         if ip:  # port mapping would announce the router's address, outside the VPN
             s.update(enable_upnp=False, enable_natpmp=False, enable_lsd=False)

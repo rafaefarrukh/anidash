@@ -9,6 +9,7 @@ v2 makes anidash installable by other people, on Linux and Windows.
 - Releases fail early when the tag isn't exactly `v` + the app version (#10).
 - Runtime dependencies are capped below their next breaking release (#11).
 - Linux installs come from the release wheel, not PyPI; the README and the update banner say so (#17).
+- The built-in engine starts with distro libtorrent builds that lack deprecated names (Arch's `libtorrent-rasterbar`): it used `enc_policy.enabled` / `enc_level.both` instead of the `pe_*` names.
 
 ### New
 - **Windows 10/11** support: per-user installer (no admin; installs WebView2 if missing), Recycle Bin, Credential Manager, players found in Program Files/registry.
