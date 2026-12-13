@@ -17,6 +17,8 @@ Finishing imports the shows on your AniList Watching list.
 
 - **Watching:** the shows anidash tracks. Select one, press **Probe Nyaa** to see which groups and resolutions exist, pick preference 1 and 2, then **Save**. Nothing downloads for a show until it has a preference. The top bar has **Sync AniList** (re-read your Watching list and schedules, and resend any failed progress updates) and **Probe all**.
 - **Library:** *Today* lists the last 24 hours. **Play** opens an episode; ✓ marks the ones AniList counts as watched, and the check button marks one watched (for episodes you played outside anidash). Each episode shows how many days are left before it goes to the Trash. **Open folder** opens the library in your file manager.
+- **Discover:** search AniList for any anime, airing or old, and filter by format, status, season, year and genre. Each card shows titles, format, episodes, dates, studios, genres and the description. **Track** adds the show to anidash and sets it to Watching on AniList.
+- **My list:** your whole AniList list (Watching, Completed, Paused, Dropped, Repeating; Planning is hidden unless you pick it), with your status, score, progress and dates, plus the same search and filters. It is read-only; **Refresh** re-reads it from AniList.
 - **Activity:** downloads in progress, when each background job runs, and the log. **Poll releases** checks Nyaa now.
 - **Remove a show:** press ✕ on its row, then choose an AniList status and score. AniList is updated first, and if that fails nothing is deleted.
 - **AniList progress:** Settings → General → *Update AniList progress*: when you play an episode in anidash (default), when it downloads, or never.

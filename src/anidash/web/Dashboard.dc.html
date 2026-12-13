@@ -148,6 +148,44 @@
 </div>
 </sc-if>
 
+<sc-if value="{{ isBrowse }}" hint-placeholder-val="{{ false }}">
+<div class="page">
+<div class="card" style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:12px 16px">
+<div class="field" style="flex:1 1 260px"><label>{{ bw.searchLabel }}</label><div style="position:relative"><span class="ico i-search muted" style="position:absolute;left:10px;top:8px"></span><input class="input" value="{{ bw.q }}" onChange="{{ bw.setQ }}" placeholder="{{ bw.placeholder }}" style="padding-left:32px"></input></div></div>
+<sc-for list="{{ bw.filters }}" as="f" hint-placeholder-count="4">
+<div class="field" style="flex:0 1 150px"><label>{{ f.label }}</label><select class="input" value="{{ f.value }}" onChange="{{ f.set }}"><sc-for list="{{ f.opts }}" as="o" hint-placeholder-count="3"><option value="{{ o.v }}">{{ o.l }}</option></sc-for></select></div>
+</sc-for>
+<sc-if value="{{ bw.hasYear }}" hint-placeholder-val="{{ false }}"><div class="field" style="flex:0 1 96px"><label>Year</label><input class="input" type="number" value="{{ bw.year }}" onChange="{{ bw.setYear }}" placeholder="Any"></input></div></sc-if>
+</div>
+<div class="small muted">{{ bw.summary }}</div>
+<sc-for list="{{ bw.cards }}" as="c" hint-placeholder-count="3">
+<div class="card acard">
+<img src="{{ c.cover }}" alt="" referrerpolicy="no-referrer" loading="lazy" style="width:72px;height:102px;object-fit:cover;border-radius:var(--radius-md);background:var(--surface-2)"></img>
+<div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+<div><a href="{{ c.url }}" target="_blank" rel="noopener" onClick="{{ c.open }}" class="section-title" style="color:var(--fg);text-decoration:none">{{ c.en }}</a><div class="small muted">{{ c.alt }}</div></div>
+<sc-if value="{{ c.hasSyn }}" hint-placeholder-val="{{ false }}"><div class="caption muted">Also: {{ c.syn }}</div></sc-if>
+<div class="small">{{ c.meta }}</div>
+<sc-if value="{{ c.hasMakers }}" hint-placeholder-val="{{ false }}"><div class="caption muted">{{ c.makers }}</div></sc-if>
+<div style="display:flex;flex-wrap:wrap;gap:4px"><sc-for list="{{ c.genres }}" as="g" hint-placeholder-count="3"><span class="badge" style="padding:0 8px">{{ g }}</span></sc-for></div>
+<sc-if value="{{ c.hasDesc }}" hint-placeholder-val="{{ false }}"><p class="small" style="margin:0;{{ c.clamp }}">{{ c.desc }}</p><button class="btn btn-ghost" onClick="{{ c.toggle }}" style="height:22px;padding:0;align-self:flex-start">{{ c.moreLabel }}</button></sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0">
+<sc-if value="{{ c.hasList }}" hint-placeholder-val="{{ false }}"><span class="badge {{ c.listCls }}"><span class="ico {{ c.listIcon }}"></span>{{ c.listLabel }}</span></sc-if>
+<sc-if value="{{ c.hasEntry }}" hint-placeholder-val="{{ false }}">
+<div style="width:100%;display:flex;flex-direction:column;gap:4px"><div class="small" style="display:flex;justify-content:space-between"><span>Progress</span><span>{{ c.progText }}</span></div><div class="track"><div class="fill" style="width:{{ c.progPct }}"></div></div></div>
+<div class="small">Score: {{ c.score }}</div>
+<div class="caption muted">{{ c.dates }}</div>
+</sc-if>
+<sc-if value="{{ c.isTracked }}" hint-placeholder-val="{{ false }}"><span class="badge badge-good"><span class="ico i-done"></span>Tracked</span></sc-if>
+<sc-if value="{{ c.canTrack }}" hint-placeholder-val="{{ false }}"><button class="btn btn-primary" onClick="{{ c.track }}" disabled="{{ c.busy }}"><span class="ico i-plus"></span>Track</button></sc-if>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{ bw.hasMore }}" hint-placeholder-val="{{ false }}"><button class="btn" onClick="{{ bw.more }}" disabled="{{ bw.loading }}" style="align-self:center">Load more</button></sc-if>
+<sc-if value="{{ bw.isEmpty }}" hint-placeholder-val="{{ false }}"><div class="card empty"><span class="ico {{ bw.emptyIcon }}" style="width:24px;height:24px"></span><span>{{ bw.emptyText }}</span></div></sc-if>
+</div>
+</sc-if>
+
 <sc-if value="{{ isActivity }}" hint-placeholder-val="{{ false }}">
 <div class="page">
 <div style="display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:20px;align-items:start">
@@ -372,7 +410,13 @@ const mb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + 
 const sanitize = s => { s = (s || '').replace(/\s*:\s+/g, ' - ').replace(/:/g, '').replace(/"/g, "'").replace(/</g, '(').replace(/>/g, ')').replace(/\|/g, '-').replace(/[?*]/g, '');
   s = s.replace(/[\/\\\x00-\x1f\x7f]/g, '').replace(/\.{2,}/g, '.').replace(/\s{2,}/g, ' ').trim().replace(/^[. ]+/, '').replace(/[. ]+$/, '');
   return s.slice(0, 150).replace(/[. ]+$/, '') || 'Untitled'; };
-const PAGES = ['watching', 'library', 'activity', 'settings', 'setup'];
+const PAGES = ['watching', 'library', 'discover', 'mylist', 'activity', 'settings', 'setup'];
+const FORMATS = { TV: 'TV', TV_SHORT: 'TV short', MOVIE: 'Movie', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music' };
+const AIRING = { RELEASING: 'Airing', FINISHED: 'Finished', NOT_YET_RELEASED: 'Not yet aired', CANCELLED: 'Cancelled', HIATUS: 'On hiatus' };
+const LIST_BADGE = { CURRENT: ['badge-primary', 'i-watching'], REPEATING: ['badge-primary', 'i-sync'], COMPLETED: ['badge-good', 'i-done'], PLANNING: ['badge-info', 'i-mylist'], PAUSED: ['badge-warn', 'i-pause'], DROPPED: ['badge-bad', 'i-x'] };
+const cap = w => w ? w[0] + w.slice(1).toLowerCase() : '';
+const fdate = d => { if (!d) return ''; const [y, m, dd] = d.split('-').map(Number); return m ? new Date(y, m - 1, dd || 1).toLocaleDateString('en-GB', { ...(dd ? { day: 'numeric' } : {}), month: 'short', year: 'numeric' }) : String(y); };
+const opts = (pairs, any) => [...(any ? [{ v: '', l: any }] : []), ...pairs.map(([v, l]) => ({ v, l }))];
 const SECTIONS = [['general', 'General', 'i-settings'], ['library', 'Library', 'i-library'], ['downloads', 'Downloads', 'i-download'], ['releases', 'Releases', 'i-radar'], ['anilist', 'AniList', 'i-mylist'], ['about', 'About', 'i-info']];
 function seasonOf(d) { const m = d.getMonth(); return { season: ['WINTER', 'WINTER', 'SPRING', 'SPRING', 'SPRING', 'SUMMER', 'SUMMER', 'SUMMER', 'FALL', 'FALL', 'FALL', 'WINTER'][m], year: d.getFullYear() + (m === 11 ? 1 : 0) }; }
 
@@ -410,6 +454,11 @@ function demoData() {
     ],
     settings: { library_path: '~/Videos/Anime', managed_trash_days: 14, retention_days: 30, fallback_hours: 24, poll_minutes: 20, give_up_days: 7, backlog: true, nyaa_base: 'https://nyaa.si', engine: 'builtin', qbit_url: 'http://127.0.0.1:8080', qbit_username: 'anidash', player: 'auto', player_path: '', player_args: '', update_check: 'monthly', anilist_client_id: '', autostart: true, theme: 'light', progress_sync: 'play' },
     account: { user: 'you', token_expires: now + 351 * DAY, score_format: 'POINT_100', disk_used: 7.1e9, disk_free: 412e9, secrets: 'Secret Service', secrets_in_file: false, version: '2.0.0 (demo)', data_dir: '~/.local/share/anidash', log_dir: '~/.local/state/anidash/log' },
+    cards: [
+      { id: 2001, en: 'Title Delta', romaji: 'Taitoru Deruta', native: 'タイトル・デルタ', synonyms: ['Delta'], format: 'TV', episodes: 12, status: 'RELEASING', season: 'WINTER', year: 2027, start: '2027-01-08', end: null, studios: ['Studio North'], producers: ['Label One', 'Label Two'], genres: ['Adventure', 'Fantasy'], desc: 'A cartographer maps a continent that redraws itself every night. Weekly simulcast.', cover: '', url: 'https://anilist.co', tracked: false, list_status: 'PLANNING', score: 0, progress: 0, started: null, completed: null, updated: now - DAY },
+      { id: 1001, en: 'Title Alpha', romaji: 'Taitoru Arufa', native: 'タイトル・アルファ', synonyms: [], format: 'TV', episodes: 12, status: 'RELEASING', season: 'FALL', year: 2026, start: '2026-10-07', end: null, studios: ['Studio West'], producers: [], genres: ['Action', 'Drama'], desc: 'A courier in a flooded city takes one last job across the old districts.', cover: '', url: 'https://anilist.co', tracked: true, list_status: 'CURRENT', score: 0, progress: 4, started: '2026-10-08', completed: null, updated: now - 2 * HOUR },
+      { id: 2002, en: 'Title Golf', romaji: 'Taitoru Gorufu', native: '', synonyms: [], format: 'MOVIE', episodes: 1, status: 'FINISHED', season: 'SUMMER', year: 2024, start: '2024-07-19', end: '2024-07-19', studios: ['Studio East'], producers: ['Label Three'], genres: ['Romance', 'Slice of Life'], desc: 'Two radio hosts who have never met argue on air for a year.', cover: '', url: 'https://anilist.co', tracked: false, list_status: 'COMPLETED', score: 85, progress: 1, started: '2025-01-02', completed: '2025-01-02', updated: now - 30 * DAY }
+    ],
     health: { app: 'anidash', version: 'demo', setup_done: true, v1_conflict: false, paused: false, no_webview: false }
   };
 }
@@ -417,7 +466,9 @@ function demoData() {
 class Component extends DCLogic {
   state = { page: 'watching', sec: 'general', live: false, ready: false, anime: [], downloads: [], jobs: [], events: [], settings: {}, sDraft: {}, account: {},
     health: {}, setup: null, qrep: null, ifaces: null, ifaceSel: '', manualQbit: false, ownCid: false, setupBusy: false, qbMsg: '', cid: '', qbitPw: '',
-    selId: null, draft: null, dialog: null, level: 'all', toast: '', qbit: '', probing: {}, now: Date.now() };
+    selId: null, draft: null, dialog: null, genres: [], expanded: {}, trackBusy: {},
+    disc: { q: '', format: '', status: '', season: '', year: '', genre: '', sort: 'popularity', items: null, page: 1, hasNext: false, loading: false, err: '' },
+    my: { q: '', status: 'active', format: '', genre: '', year: '', sort: 'updated', items: null, loading: false, err: '' }, level: 'all', toast: '', qbit: '', probing: {}, now: Date.now() };
 
   componentDidMount() {
     const p = (location.hash || '').slice(1);
@@ -471,7 +522,7 @@ class Component extends DCLogic {
       if (this.state.live) return this.setState({ health: { ...this.state.health, down: true } });
       if (this.state.ready) return;
       const d = demoData();
-      return this.setState({ live: false, ready: true, anime: d.anime, downloads: d.downloads, jobs: d.jobs, events: d.events, settings: d.settings, sDraft: { ...d.settings }, account: d.account, health: d.health }, () => { this.ensureSel(); this.applyTheme(); });
+      return this.setState({ live: false, ready: true, anime: d.anime, downloads: d.downloads, jobs: d.jobs, events: d.events, settings: d.settings, sDraft: { ...d.settings }, account: d.account, health: d.health, demoCards: d.cards }, () => { this.ensureSel(); this.applyTheme(); });
     }
     // each panel loads on its own: one slow AniList call must not blank the whole dashboard
     const S = this.state, get = (p, k) => this.api('GET', p).catch(() => S[k]);
@@ -481,6 +532,92 @@ class Component extends DCLogic {
     this.setState(s => ({ live: true, ready: true, health, anime, downloads, jobs, events, settings, account,
       sDraft: s.sDraft._dirty ? s.sDraft : { ...settings }, page: first && !health.setup_done ? 'setup' : s.page }), () => { if (!quiet || first) this.ensureSel(); this.applyTheme(); });
     if (first) { if (!health.setup_done) this.loadSetup(); this.checkLib(settings.library_path); }
+  }
+  // -- Discover / My list ---------------------------------------------------
+  setDisc(patch, reload = true) {
+    this.setState(s => ({ disc: { ...s.disc, ...patch } }), () => { if (reload) { clearTimeout(this.discT); this.discT = setTimeout(() => this.loadDiscover(), ('q' in patch || 'year' in patch) ? 400 : 0); } });
+  }
+  async loadDiscover(more) {
+    const D = this.state.disc, page = more ? D.page + 1 : 1;
+    if (!this.state.live) {
+      const q = D.q.toLowerCase(), items = (this.state.demoCards || []).filter(c => !q || (c.en + c.romaji).toLowerCase().includes(q)).filter(c => (!D.format || c.format === D.format) && (!D.status || c.status === D.status) && (!D.genre || c.genres.includes(D.genre)));
+      return this.setState(s => ({ disc: { ...s.disc, items, page: 1, hasNext: false }, genres: s.genres.length ? s.genres : ['Action', 'Adventure', 'Drama', 'Fantasy', 'Romance', 'Slice of Life'] }));
+    }
+    const p = new URLSearchParams({ q: D.q, page, sort: D.sort });
+    for (const k of ['format', 'status', 'season', 'year', 'genre']) if (D[k]) p.set(k, D[k]);
+    const key = p.toString();
+    this.discKey = key;
+    this.setState(s => ({ disc: { ...s.disc, loading: true, err: '' } }));
+    try {
+      const r = await this.api('GET', '/api/discover?' + key, null, 60000);
+      if (this.discKey !== key) return;  // a newer search replaced this one
+      this.setState(s => ({ disc: { ...s.disc, items: more ? [...(s.disc.items || []), ...r.items] : r.items, page, hasNext: r.has_next, loading: false } }));
+    } catch (e) { if (this.discKey === key) this.setState(s => ({ disc: { ...s.disc, loading: false, err: e.message, items: s.disc.items || [] } })); }
+  }
+  async loadMylist(refresh) {
+    if (!this.state.live) return this.setState(s => ({ my: { ...s.my, items: s.demoCards || [] } }));
+    this.setState(s => ({ my: { ...s.my, loading: true, err: '' } }));
+    try { const items = await this.api('GET', '/api/mylist' + (refresh ? '?refresh=true' : ''), null, 90000); this.setState(s => ({ my: { ...s.my, items, loading: false } })); }
+    catch (e) { this.setState(s => ({ my: { ...s.my, loading: false, err: e.message, items: s.my.items || [] } })); }
+  }
+  async loadGenres() {
+    if (!this.state.live) return;
+    try { this.setState({ genres: await this.api('GET', '/api/genres') }); } catch (e) {}
+  }
+  async trackCard(c) {
+    this.setState(s => ({ trackBusy: { ...s.trackBusy, [c.id]: true } }));
+    const mark = items => items && items.map(x => x.id === c.id ? { ...x, tracked: true, list_status: x.list_status === 'REPEATING' ? x.list_status : 'CURRENT' } : x);
+    const ok = await this.track({ id: c.id, en: c.en, romaji: c.romaji });
+    this.setState(s => ok ? ({ trackBusy: { ...s.trackBusy, [c.id]: false }, disc: { ...s.disc, items: mark(s.disc.items) }, my: { ...s.my, items: mark(s.my.items) } }) : ({ trackBusy: { ...s.trackBusy, [c.id]: false } }));
+  }
+  browseVals(S, now) {
+    const disc = S.page === 'discover', D = disc ? S.disc : S.my, ac = S.account || {}, [max] = SCORE[ac.score_format] || SCORE.POINT_100;
+    const set = k => e => { const v = e.target.value; if (disc) this.setDisc({ [k]: v }); else this.setState(s => ({ my: { ...s.my, [k]: v } })); };
+    const genreOpts = opts(S.genres.map(g => [g, g]), 'Any genre');
+    const filters = disc ? [
+      { label: 'Format', value: D.format, set: set('format'), opts: opts(Object.entries(FORMATS), 'Any format') },
+      { label: 'Status', value: D.status, set: set('status'), opts: opts(Object.entries(AIRING), 'Any status') },
+      { label: 'Season', value: D.season, set: set('season'), opts: opts(SEASONS.map(x => [x, cap(x)]), 'Any season') },
+      { label: 'Genre', value: D.genre, set: set('genre'), opts: genreOpts },
+      { label: 'Sort', value: D.sort, set: set('sort'), opts: opts([['popularity', 'Popularity'], ['score', 'Score'], ['newest', 'Newest'], ['title', 'Title']]) }]
+      : [{ label: 'List status', value: D.status, set: set('status'), opts: opts([['active', 'All but Planning'], ['all', 'All'], ...Object.entries(LIST_LABELS)]) },
+      { label: 'Format', value: D.format, set: set('format'), opts: opts(Object.entries(FORMATS), 'Any format') },
+      { label: 'Genre', value: D.genre, set: set('genre'), opts: genreOpts },
+      { label: 'Sort', value: D.sort, set: set('sort'), opts: opts([['updated', 'Last updated'], ['score', 'Score'], ['title', 'Title'], ['progress', 'Progress']]) }];
+    let items = D.items || [];
+    if (!disc) {
+      const q = D.q.trim().toLowerCase();
+      items = items.filter(c => (D.status === 'all' || (D.status === 'active' ? c.list_status !== 'PLANNING' : c.list_status === D.status))
+        && (!D.format || c.format === D.format) && (!D.genre || c.genres.includes(D.genre)) && (!D.year || String(c.year) === String(D.year))
+        && (!q || [c.en, c.romaji, c.native, ...c.synonyms].some(t => t && t.toLowerCase().includes(q))));
+      const by = { updated: (a, b) => (b.updated || 0) - (a.updated || 0), score: (a, b) => (b.score || 0) - (a.score || 0), title: (a, b) => (a.en || '').localeCompare(b.en || ''),
+        progress: (a, b) => (b.episodes ? b.progress / b.episodes : 0) - (a.episodes ? a.progress / a.episodes : 0) }[D.sort];
+      items = [...items].sort(by);
+    }
+    const cards = items.slice(0, disc ? undefined : 300).map(c => {
+      const open = !!S.expanded[c.id], lb = LIST_BADGE[c.list_status] || ['', 'i-info'];
+      const when = [c.season ? cap(c.season) : '', c.year || ''].join(' ').trim();
+      const span = c.start ? `${fdate(c.start)} – ${c.end ? fdate(c.end) : c.status === 'FINISHED' ? '' : 'ongoing'}` : '';
+      return { en: c.en, alt: [c.romaji !== c.en ? c.romaji : '', c.native].filter(Boolean).join(' · '), cover: c.cover || 'icon.png', url: c.url,
+        open: e => { if (window.pywebview?.api) { e.preventDefault(); this.openExternal(c.url); } },
+        hasSyn: c.synonyms.length > 0, syn: c.synonyms.slice(0, 4).join(', '),
+        meta: [FORMATS[c.format] || c.format, c.episodes ? `${c.episodes} episode${c.episodes === 1 ? '' : 's'}` : '', AIRING[c.status] || c.status, when, span].filter(Boolean).join(' · '),
+        hasMakers: c.studios.length + c.producers.length > 0, makers: [c.studios.length ? 'Studio: ' + c.studios.join(', ') : '', c.producers.length ? 'Producers: ' + c.producers.slice(0, 5).join(', ') : ''].filter(Boolean).join(' · '),
+        genres: c.genres, hasDesc: !!c.desc, desc: c.desc, clamp: open ? '' : 'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden',
+        moreLabel: open ? 'Show less' : 'Show more', toggle: () => this.setState(s => ({ expanded: { ...s.expanded, [c.id]: !s.expanded[c.id] } })),
+        hasList: !!c.list_status, listLabel: LIST_LABELS[c.list_status] || c.list_status, listCls: lb[0], listIcon: lb[1],
+        hasEntry: !disc, progText: `${c.progress} / ${c.episodes ?? '?'}`, progPct: (c.episodes ? Math.min(100, 100 * c.progress / c.episodes) : 0) + '%',
+        score: c.score ? `${c.score} / ${max}` : 'not scored', dates: [c.started ? 'Started ' + fdate(c.started) : '', c.completed ? 'Completed ' + fdate(c.completed) : ''].filter(Boolean).join(' · '),
+        isTracked: c.tracked, canTrack: !c.tracked && (c.status === 'RELEASING' || c.status === 'NOT_YET_RELEASED'), busy: !!S.trackBusy[c.id], track: () => this.trackCard(c) };
+    });
+    const total = (D.items || []).length;
+    return { searchLabel: disc ? 'Search AniList' : 'Search your list', placeholder: disc ? 'Title, in any language' : 'Title or synonym', q: D.q,
+      setQ: e => { const v = e.target.value; if (disc) this.setDisc({ q: v }); else this.setState(s => ({ my: { ...s.my, q: v } })); },
+      filters, hasYear: true, year: D.year, setYear: set('year'), cards, loading: D.loading,
+      hasMore: disc && D.hasNext, more: () => this.loadDiscover(true),
+      summary: D.loading ? (disc ? 'Searching AniList…' : 'Loading your list from AniList…') : D.err ? 'AniList: ' + D.err : disc ? `${cards.length} shows${D.hasNext ? ' · more below' : ''}` : `${cards.length} of ${total} entries${cards.length === 300 ? ' (first 300 shown; narrow the filters)' : ''}`,
+      isEmpty: !D.loading && D.items !== null && cards.length === 0, emptyIcon: disc ? 'i-discover' : 'i-mylist',
+      emptyText: disc ? 'Nothing matches. Try fewer filters.' : total ? 'No entries match these filters.' : 'Your AniList anime list is empty.' };
   }
   checkLib(path) {  // classification under the folder pickers (debounced while typing)
     clearTimeout(this.libT);
@@ -525,13 +662,16 @@ class Component extends DCLogic {
   go(page) {
     history.replaceState(null, '', '#' + page); this.setState({ page });
     if (page === 'setup') this.loadSetup();
+    if (page === 'discover' && !this.state.disc.items) this.loadDiscover();
+    if (page === 'mylist' && !this.state.my.items) this.loadMylist();
+    if ((page === 'discover' || page === 'mylist') && !this.state.genres.length) this.loadGenres();
     if (page === 'settings' && this.state.live && !this.state.ifaces) this.loadIfaces();
     if (page === 'settings' && this.state.live) { this.loadPlayers(); this.api('GET', '/api/update').then(upd => this.setState({ upd })).catch(() => {}); }
   }
   track(u) {
-    this.run(() => this.api('POST', `/api/anime/${u.id}`), () => this.setState(s => ({
+    return this.run(() => this.api('POST', `/api/anime/${u.id}`), () => this.setState(s => ({
       anime: [...s.anime, { ...u, desc: '', total: null, aired: 0, next_ep: 1, next_at: null, alias: u.romaji, display: sanitize(u.en || u.romaji), offset: 0, trusted: true, prefs: [], probe: null, episodes: [] }],
-      })), `Tracking ${u.en} · AniList status set to Watching`).then(() => this.select(u.id));
+      })), `Tracking ${u.en} · AniList status set to Watching`).then(ok => { if (ok) this.select(u.id); return ok; });
   }
   async probe(id) {
     this.setState(s => ({ probing: { ...s.probing, [id]: true } }));
@@ -707,10 +847,11 @@ class Component extends DCLogic {
     const ext = { anilist: 'https://anilist.co/home', qbit: S.settings.qbit_url || 'http://127.0.0.1:8080', nyaa: S.settings.nyaa_base || 'https://nyaa.si' };
     const usesQbit = S.settings.engine === 'qbittorrent';
     const dark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
-    const pages = [...(H.setup_done === false || S.page === 'setup' ? [['setup', 'Setup', 'i-setup']] : []), ['watching', 'Watching', 'i-watching'], ['library', 'Library', 'i-library'], ['activity', 'Activity', 'i-activity'], ['settings', 'Settings', 'i-settings']];
+    const pages = [...(H.setup_done === false || S.page === 'setup' ? [['setup', 'Setup', 'i-setup']] : []), ['watching', 'Watching', 'i-watching'], ['library', 'Library', 'i-library'], ['discover', 'Discover', 'i-discover'], ['mylist', 'My list', 'i-mylist'], ['activity', 'Activity', 'i-activity'], ['settings', 'Settings', 'i-settings']];
     const nav = pages.map(([k, label, icon]) => ({ label, icon, go: () => this.go(k), current: S.page === k ? 'page' : 'false', hasBadge: k === 'activity' && errors > 0, badge: errors }));
     const actions = { watching: [['Sync AniList', 'i-sync', () => this.syncAniList()], ['Probe all', 'i-radar', () => this.probeAll(), !S.anime.length]],
       library: [['Open folder', 'i-folder', () => this.openLibrary(), !S.live]],
+      mylist: [['Refresh', 'i-sync', () => this.loadMylist(true), S.my.loading]],
       activity: [['Poll releases', 'i-search', () => this.runJob('poll_releases', 'Poll releases')], ['Sync AniList', 'i-sync', () => this.syncAniList()]] }[S.page] || [];
     const links = [['anilist', 'AniList'], ...(usesQbit ? [['qbit', 'qBittorrent']] : []), ['nyaa', 'Nyaa']].map(([k, label]) => ({ label, go: () => this.openExternal(ext[k]) }));
     const poll = S.jobs.find(j => j.name === 'poll_releases');
@@ -840,7 +981,7 @@ class Component extends DCLogic {
       toggleTheme: () => this.toggleTheme(), themeIcon: dark ? 'i-sun' : 'i-moon', themeLabel: dark ? 'Switch to light mode' : 'Switch to dark mode',
       hasBanner: !!banner, bannerTag: banner?.tag, bannerText: banner?.text, bannerHasAct: !!banner?.act, bannerActLabel: banner?.act, bannerAct: banner?.fn,
       bannerHasAct2: !!banner?.act2, bannerAct2Label: banner?.act2, bannerAct2: banner?.fn2,
-      isWatching: S.page === 'watching', isLibrary: S.page === 'library', isActivity: S.page === 'activity', isSettings: S.page === 'settings', isSetup: S.page === 'setup',
+      isWatching: S.page === 'watching', isBrowse: S.page === 'discover' || S.page === 'mylist', bw: S.page === 'discover' || S.page === 'mylist' ? this.browseVals(S, now) : {}, isLibrary: S.page === 'library', isActivity: S.page === 'activity', isSettings: S.page === 'settings', isSetup: S.page === 'setup',
       rows, noTracked: S.ready && rows.length === 0,
       hasSel: !!sel, noSel: S.ready && !sel,
       sel: sel ? { en: sel.en, romaji: sel.romaji, desc: sel.desc || 'No description.', airs: airs(sel.airs_at), url: sel.url || `https://anilist.co/anime/${sel.id}`,

@@ -142,3 +142,59 @@ def test_theme_setting_and_open_library(client, monkeypatch, home):
     html = client.get("/").text
     assert "plum/tokens.css" in html and "_ds/" not in html
     assert client.get("/plum/fonts/Lexend-Variable.woff2").status_code == 200
+
+
+def _media(mid, **kw):
+    return {"id": mid, "siteUrl": f"https://anilist.co/anime/{mid}", "title": {"english": None, "romaji": f"Show {mid}", "native": "ショー"},
+            "synonyms": ["S"], "format": "TV", "episodes": 12, "status": "RELEASING", "season": "WINTER", "seasonYear": 2027,
+            "genres": ["Drama"], "startDate": {"year": 2027, "month": 1, "day": 8}, "endDate": {"year": None, "month": None, "day": None},
+            "description": "<i>Two</i> bakers.<br>", "coverImage": {"large": "https://img/x.jpg"},
+            "studios": {"edges": [{"isMain": True, "node": {"name": "Studio N"}}, {"isMain": False, "node": {"name": "Label"}}]}, **kw}
+
+
+def test_discover_maps_cards_filters_and_caches(client, monkeypatch):
+    calls = []
+
+    def gql(query, variables=None, token=None, auth=True):
+        calls.append((variables, auth))
+        return {"Page": {"pageInfo": {"hasNextPage": True}, "media": [_media(5), _media(6, mediaListEntry={"status": "PLANNING"})]}}
+    monkeypatch.setattr(api.anilist, "gql", gql)
+    monkeypatch.setattr(api.anilist.vault, "get", lambda k: None)  # not logged in: public query
+    api._cache.clear()
+    db.x("INSERT INTO anime(anilist_id, display_title, search_alias, added_at) VALUES(5,'S','S',0)")
+    r = client.get("/api/discover?q=bakers&format=TV&genre=Drama&sort=score").json()
+    c = r["items"][0]
+    assert r["has_next"] and c["en"] == "Show 5" and c["studios"] == ["Studio N"] and c["producers"] == ["Label"]
+    assert c["start"] == "2027-01-08" and c["end"] is None and c["desc"] == "Two bakers." and c["tracked"] is True
+    assert r["items"][1]["list_status"] == "PLANNING" and r["items"][1]["tracked"] is False
+    v, auth = calls[0]
+    assert auth is False and v["q"] == "bakers" and v["f"] == ["TV"] and v["g"] == ["Drama"] and v["sort"] == ["SEARCH_MATCH", "SCORE_DESC"]
+    client.get("/api/discover?q=bakers&format=TV&genre=Drama&sort=score")
+    assert len(calls) == 1  # cached
+    assert client.get("/api/discover?format=VHS").status_code == 422
+    assert client.get("/api/discover?sort=random").status_code == 422
+
+
+def test_mylist_returns_every_entry_and_refreshes(client, monkeypatch):
+    calls = []
+
+    def gql(query, variables=None, token=None, auth=True):
+        calls.append(query)
+        if "Viewer" in query:
+            return {"Viewer": {"id": 9, "name": "you", "mediaListOptions": {"scoreFormat": "POINT_10"}}}
+        chunk = variables["c"]
+        entry = {"status": "COMPLETED" if chunk == 1 else "PLANNING", "score": 8, "progress": 12, "updatedAt": 1700000000,
+                 "startedAt": {"year": 2025, "month": 1, "day": 2}, "completedAt": {"year": 2025, "month": 3, "day": None},
+                 "media": _media(chunk)}
+        return {"MediaListCollection": {"hasNextChunk": chunk == 1, "lists": [{"isCustomList": False, "entries": [entry]},
+                                                                             {"isCustomList": True, "entries": [entry]}]}}
+    monkeypatch.setattr(api.anilist, "gql", gql)
+    api._cache.clear()
+    r = client.get("/api/mylist").json()
+    assert [(e["id"], e["list_status"]) for e in r] == [(1, "COMPLETED"), (2, "PLANNING")]  # custom lists not doubled
+    assert r[0]["score"] == 8 and r[0]["progress"] == 12 and r[0]["started"] == "2025-01-02" and r[0]["completed"] == "2025-03"
+    n = len(calls)
+    client.get("/api/mylist")
+    assert len(calls) == n  # cached
+    client.get("/api/mylist?refresh=true")
+    assert len(calls) == n + 2  # both chunks again (the viewer id stays cached)
