@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0 — unreleased
+
+- New setting *Update AniList progress*: when you play an episode in anidash (new default), when it downloads (the old behaviour), or never. The Library marks watched episodes and has a *Mark watched* button for episodes you played elsewhere.
+- The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
+
 ## 2.0.0 — unreleased (2.0.0rc1 is the test pre-release)
 
 v2 makes anidash installable by other people, on Linux and Windows.

@@ -66,6 +66,7 @@ def sync_schedule(ids: list[int] | None = None) -> None:
             m = e["media"]
             if m["id"] in tracked:
                 _lower_progress(m["id"], e.get("progress") or 0)
+                db.x("UPDATE anime SET progress=? WHERE anilist_id=?", e.get("progress") or 0, m["id"])
             elif m["status"] in ("RELEASING", "NOT_YET_RELEASED"):
                 shows.upsert_media(m, progress=e.get("progress") or 0)
                 db.event("info", f"Imported {(m['title'] or {}).get('english') or m['title']['romaji']} from your AniList Watching list", m["id"])
@@ -314,13 +315,27 @@ def _check_revisions() -> None:
 
 
 # -- watch_downloads --------------------------------------------------------
-def _sync_progress(mid: int, n: int, title: str) -> None:
+def _sync_progress(mid: int, n: int, title: str, why: str = "downloaded") -> int | None:
+    """Push progress n (AniList keeps the higher of its value and n). A failure leaves anilist_synced=0
+    for retry_sync."""
     try:
         p = anilist.push_progress(mid, n)
         db.x("UPDATE episode SET anilist_synced=1 WHERE anilist_id=? AND number=?", mid, n)
-        db.event("info", f"{title} – {n:02d} downloaded · AniList progress → {p}", mid, n)
+        db.x("UPDATE anime SET progress=? WHERE anilist_id=?", p, mid)
+        db.event("info", f"{title} – {n:02d} {why} · AniList progress → {p}", mid, n)
+        return p
     except (anilist.AniListError, anilist.AuthError) as e:
-        db.event("warn", f"{title} – {n:02d} downloaded · AniList update queued ({e})", mid, n)
+        db.event("warn", f"{title} – {n:02d} {why} · AniList update queued ({e})", mid, n)
+        return None
+
+
+def mark_watched(mid: int, n: int, why: str = "watched") -> int | None:
+    """Play (with progress_sync=play) and the Library's Mark watched: owe AniList this episode, then push it."""
+    r = db.one("SELECT title_en, title_romaji FROM anime WHERE anilist_id=?", mid)
+    if not r:
+        return None
+    db.x("UPDATE episode SET anilist_synced=0 WHERE anilist_id=? AND number=?", mid, n)
+    return _sync_progress(mid, n, r["title_en"] or r["title_romaji"], why)
 
 
 @job
@@ -385,8 +400,11 @@ def watch_downloads() -> None:
                 old_hash=NULL, old_path=NULL, replace_started=NULL WHERE anilist_id=? AND number=?""", str(final), size, now, now + ret * DAY, mid, n)
         if r["replacing"]:
             db.event("info", f"{title} – {n:02d}: replaced with v{r['version']}, deletes in {ret:g} d", mid, n)
-        else:
+        elif db.setting("progress_sync") == "download":
             _sync_progress(mid, n, title)
+        else:  # pushed when you play it (or never): nothing owed yet
+            db.x("UPDATE episode SET anilist_synced=1 WHERE anilist_id=? AND number=?", mid, n)
+            db.event("info", f"{title} – {n:02d} downloaded", mid, n)
 
 
 def _abort_replacement(r, t) -> None:

@@ -114,3 +114,15 @@ def test_probe_merges_season_spellings_and_explains_unaired(client, monkeypatch)
     feed.clear()
     assert client.post("/api/anime/7/probe", headers=H).json() == {}
     assert "hasn't started airing" in db.one("SELECT message FROM event ORDER BY id DESC LIMIT 1")["message"]
+
+
+def test_progress_setting_and_mark_watched(client, monkeypatch):
+    assert client.get("/api/settings").json()["progress_sync"] == "play"
+    assert client.patch("/api/settings", json={"progress_sync": "sometimes"}, headers=H).status_code == 422
+    assert client.patch("/api/settings", json={"progress_sync": "never"}, headers=H).json()["progress_sync"] == "never"
+    db.x("INSERT INTO anime(anilist_id, display_title, search_alias, added_at) VALUES(7,'S','S',0)")
+    assert client.post("/api/watched/7/2", headers=H).status_code == 404  # not downloaded
+    db.x("INSERT INTO episode(anilist_id, number, state) VALUES(7,2,'done')")
+    monkeypatch.setattr(api.jobs.anilist, "push_progress", lambda mid, n: n)
+    assert client.post("/api/watched/7/2", headers=H).json()["progress"] == 2  # works even with "never"
+    assert client.get("/api/anime").json()[0]["progress"] == 2

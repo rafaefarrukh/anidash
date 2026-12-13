@@ -166,6 +166,7 @@ def anime_view(a, now) -> dict:
                         "delete_after": ms(e["delete_after"]), "progress": t.progress if t else 0, "qbit_state": t.state if t else None})
     return {"id": mid, "en": a["title_en"] or a["title_romaji"], "romaji": a["title_romaji"], "desc": a["description"],
             "airs_at": ms(ref), "total": a["total_episodes"], "aired": len(aired), "skip_through": a["skip_through"],
+            "progress": a["progress"],
             "next_ep": nxt["number"] if nxt else None, "next_at": ms(nxt["airs_at"]) if nxt else None,
             "alias": a["search_alias"], "display": a["display_title"], "offset": a["episode_offset"],
             "trusted": bool(a["trusted_only"]), "prefs": prefs, "url": a["site_url"] or f"https://anilist.co/anime/{mid}",
@@ -331,7 +332,20 @@ def play(mid: int, n: int):
         raise HTTPException(409, str(e))
     except OSError as e:
         raise HTTPException(500, str(e))
+    if db.setting("progress_sync") == "play":
+        _bg(jobs.mark_watched, mid, n, "played")  # AniList may be slow or rate-limited: don't hold up playback
     return {"ok": True, "player": used, "label": player.LABELS.get(used, used), "hint": player.wants_hint(used)}
+
+
+@app.post("/api/watched/{mid}/{n}")
+def watched(mid: int, n: int):
+    """Library's Mark watched: for episodes played outside anidash. Works whatever progress_sync says."""
+    if not db.one("SELECT 1 FROM episode WHERE anilist_id=? AND number=? AND state='done'", mid, n):
+        raise HTTPException(404, "episode not in the library")
+    p = jobs.mark_watched(mid, n)
+    if p is None:
+        raise HTTPException(502, "AniList didn't take it; it will retry in a few minutes")
+    return {"ok": True, "progress": p}
 
 
 @app.get("/api/update")
@@ -451,7 +465,8 @@ def _bool(v) -> bool:
 
 EDITABLE = {"library_path": str, "retention_days": int, "fallback_hours": int, "poll_minutes": int, "give_up_days": int,
             "backlog": _bool, "engine": str, "managed_trash_days": int, "library_ack": str, "nyaa_base": str, "qbit_url": str, "qbit_username": str, "player": str, "player_path": str, "player_args": str, "update_check": str,
-            "anilist_client_id": str}
+            "anilist_client_id": str, "progress_sync": str}
+PROGRESS_SYNC = ("play", "download", "never")
 RANGES = {"managed_trash_days": (0, 365), "retention_days": (1, 365), "fallback_hours": (0, 168), "poll_minutes": (5, 720), "give_up_days": (1, 60)}
 
 
@@ -483,6 +498,8 @@ def patch_settings(body: dict):
             raise HTTPException(422, f"{k} must be an http(s) URL")
     if "update_check" in clean and clean["update_check"] not in ("monthly", "off"):
         raise HTTPException(422, "update_check must be monthly or off")
+    if "progress_sync" in clean and clean["progress_sync"] not in PROGRESS_SYNC:
+        raise HTTPException(422, f"progress_sync must be one of {', '.join(PROGRESS_SYNC)}")
     if "player" in clean and clean["player"] not in player.CHOICES:
         raise HTTPException(422, f"player must be one of {', '.join(player.CHOICES)}")
     if "engine" in clean and clean["engine"] not in engine.ENGINES:

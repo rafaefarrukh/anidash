@@ -92,3 +92,17 @@ def test_vlc_settings_become_a_player_choice(home):
     assert db.setting("player") == "auto" and db.setting("player_path") == ""
     _settings_at_schema_3({})
     assert db.setting("player") == "auto"
+
+
+def test_progress_column_starts_from_what_was_pushed(home):
+    db.init()
+    c = db.conn()
+    c.execute("ALTER TABLE anime DROP COLUMN progress")  # back to schema 4
+    c.execute("PRAGMA user_version=4")
+    c.execute("INSERT INTO anime(anilist_id, display_title, search_alias, added_at, skip_through) VALUES(1,'A','A',0,2)")
+    c.execute("INSERT INTO anime(anilist_id, display_title, search_alias, added_at, skip_through) VALUES(2,'B','B',0,0)")
+    c.executemany("INSERT INTO episode(anilist_id, number, state, anilist_synced) VALUES(?,?,?,?)",
+                  [(1, 3, "done", 0), (2, 4, "deleted", 1), (2, 5, "done", 1), (2, 6, "done", 0)])
+    c.commit()
+    db.init()
+    assert [r["progress"] for r in db.q("SELECT progress FROM anime ORDER BY anilist_id")] == [2, 5]

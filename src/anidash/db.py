@@ -88,7 +88,16 @@ def _m4(c: sqlite3.Connection) -> None:
     c.execute("DELETE FROM settings WHERE key IN ('vlc_path','vlc_args')")
 
 
-MIGRATIONS = [_m1, _m2, _m3, _m4]
+def _m5(c: sqlite3.Connection) -> None:
+    """AniList progress as last seen, so the Library can mark watched episodes. Starts at what was skipped
+    when tracking, or the newest episode whose progress anidash already pushed."""
+    if "progress" not in {r[1] for r in c.execute("PRAGMA table_info(anime)")}:  # tests rewind user_version
+        c.execute("ALTER TABLE anime ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
+    c.execute("""UPDATE anime SET progress=MAX(skip_through, COALESCE((SELECT MAX(number) FROM episode e
+                 WHERE e.anilist_id=anime.anilist_id AND e.state IN ('done','deleted') AND e.anilist_synced=1), 0))""")
+
+
+MIGRATIONS = [_m1, _m2, _m3, _m4, _m5]
 
 SETTING_DEFAULTS = {
     "library_path": "",              # filled with paths.default_library() on first read
@@ -101,6 +110,7 @@ SETTING_DEFAULTS = {
     "give_up_days": 7,
     "backlog": True,                 # fetch already-aired episodes past your AniList progress when tracking
     "nyaa_base": "https://nyaa.si",
+    "progress_sync": "play",         # when AniList progress is pushed: play (from anidash) | download | never
     "engine": "builtin",             # builtin (libtorrent) | qbittorrent
     "bt_port": 0,                    # built-in engine's listen port; 0: pick a random high port once
     "bt_interface": "",              # built-in engine: bind to this interface (VPN kill switch); empty: any
