@@ -96,3 +96,40 @@ def test_settings_avoid_deprecated_libtorrent_names(monkeypatch):
     eng.lt, eng.port, eng._overrides = lt, 50000, {}
     s = eng._settings(None)
     assert s["out_enc_policy"] == s["in_enc_policy"] == 1 and s["allowed_enc_level"] == 3
+
+
+def test_alert_loop_survives_a_removed_torrent(monkeypatch):
+    """A handle removed by finalize() (jobs thread) mid-save raised in the alert thread and killed it, so every
+    later finalize waited forever for flush confirmations and episodes stuck at 100%."""
+    import threading
+
+    class Gone:
+        def is_valid(self):
+            return True
+
+        def need_save_resume_data(self):
+            raise RuntimeError("invalid torrent handle used")
+
+    e = object.__new__(engine.LibtorrentEngine)
+    e._stop = threading.Event()
+    e.session = SimpleNamespace(get_torrents=lambda: [Gone()])
+    e._save_all()  # must not raise
+
+    ticks = []
+
+    def tick():
+        ticks.append(1)
+        if len(ticks) == 1:
+            raise RuntimeError("boom")
+        e._stop.set()
+    e._alert_tick = tick
+    monkeypatch.setattr(engine.time, "sleep", lambda s: None)
+    e._alert_loop()
+    assert len(ticks) == 2  # kept going after the exception
+
+    started = []
+    e._thread = SimpleNamespace(is_alive=lambda: False)
+    e._stop.clear()
+    monkeypatch.setattr(engine.threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw["name"])))
+    e._ensure_alert_thread()
+    assert started == ["libtorrent"]

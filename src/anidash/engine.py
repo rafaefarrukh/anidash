@@ -244,22 +244,42 @@ class LibtorrentEngine:
         handle.save_resume_data(flags | self.lt.torrent_handle.save_info_dict)
         self._pending_saves += 1
 
+    def _ensure_alert_thread(self) -> None:
+        if not self._thread.is_alive() and not self._stop.is_set():
+            log.warning("libtorrent alert thread had stopped; restarting it")
+            self._thread = threading.Thread(target=self._alert_loop, name="libtorrent", daemon=True)
+            self._thread.start()
+
     def _alert_loop(self) -> None:
-        lt = self.lt
+        """Must never die: finalize() waits for the flush confirmations this thread delivers, so a dead loop
+        leaves every finished episode stuck at 100%."""
         while not self._stop.is_set():
-            self.session.wait_for_alert(1000)
-            for a in self.session.pop_alerts():
-                try:
-                    self._on_alert(a)
-                except Exception:
-                    log.exception("alert %s", type(a).__name__)
-            with contextlib.suppress(Exception):
-                self._apply_binding()
-            if time.monotonic() - self._last_save > self.SAVE_EVERY:
-                self._last_save = time.monotonic()
-                for h in self.session.get_torrents():
-                    if h.need_save_resume_data():
-                        self._save(h, lt.torrent_handle.only_if_modified)
+            try:
+                self._alert_tick()
+            except Exception:
+                log.exception("libtorrent alert loop")
+                time.sleep(1)
+
+    def _alert_tick(self) -> None:
+        self.session.wait_for_alert(1000)
+        for a in self.session.pop_alerts():
+            try:
+                self._on_alert(a)
+            except Exception:
+                log.exception("alert %s", type(a).__name__)
+        with contextlib.suppress(Exception):
+            self._apply_binding()
+        if time.monotonic() - self._last_save > self.SAVE_EVERY:
+            self._last_save = time.monotonic()
+            self._save_all()
+
+    def _save_all(self) -> None:
+        for h in self.session.get_torrents():
+            try:  # a torrent removed meanwhile (finalize runs on the jobs thread) has an invalid handle
+                if h.is_valid() and h.need_save_resume_data():
+                    self._save(h, self.lt.torrent_handle.only_if_modified)
+            except RuntimeError:
+                continue
 
     def _on_alert(self, a) -> None:
         lt = self.lt
@@ -361,6 +381,7 @@ class LibtorrentEngine:
         h = self._handle(ih)
         if h is None:
             return True
+        self._ensure_alert_thread()
         if not self._wait_for("flushed", ih, h.flush_cache, timeout):
             log.warning("libtorrent did not confirm writing %s yet", ih)
             return False

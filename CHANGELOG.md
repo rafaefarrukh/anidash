@@ -13,6 +13,7 @@ v2 makes anidash installable by other people, on Linux and Windows.
 - Season-numbered shows are searched in every season spelling ("2nd Season", "S2", "Season 2"), so SubsPlease-style "S2" releases are found; the probe says when a show simply hasn't aired yet.
 - The Season page reloads once AniList is connected, instead of keeping the "AniList is not connected" error from before setup.
 - Setting AniList progress back below where it was when you tracked a show now fetches the skipped episodes (on the next sync).
+- Finished downloads no longer stay at 100% forever: the built-in engine's background thread crashed when a torrent was removed during its periodic save, and nothing could finish after that. It now survives errors and is restarted if it ever stops.
 - Linux window: no Qt traceback when Qt isn't installed, and no `main.native…` warnings from the JS bridge.
 
 ### New
