@@ -222,12 +222,12 @@ def patch_anime(mid: int, body: AnimePatch):
 
 @app.post("/api/anime/{mid}/probe")
 def probe(mid: int):
-    a = db.one("SELECT search_alias, title_en, title_romaji FROM anime WHERE anilist_id=?", mid)
+    a = db.one("SELECT search_alias, title_en, title_romaji, airing_status FROM anime WHERE anilist_id=?", mid)
     if not a:
         raise HTTPException(404)
     title = a["title_en"] or a["title_romaji"]
     try:
-        items = nyaa.search(a["search_alias"])
+        items = [it for q in nyaa.queries(a["search_alias"]) for it in nyaa.search(q)]
     except nyaa.NyaaBusy as e:
         db.event("warn", f"Probe for {title} stopped: {e}", mid)
         raise HTTPException(503, str(e))
@@ -238,7 +238,8 @@ def probe(mid: int):
             found.setdefault(p.group, set()).add(p.resolution)
     out = {g: sorted(r) for g, r in sorted(found.items(), key=lambda kv: -len(kv[1]))}
     shows.save_probe(mid, out)
-    db.event("info", f"Probe for {title} finished · {len(out)} group{'' if len(out) == 1 else 's'} found", mid)
+    why = " (it hasn't started airing; probe again after episode 1)" if not out and a["airing_status"] == "NOT_YET_RELEASED" else ""
+    db.event("info", f"Probe for {title} finished · {len(out)} group{'' if len(out) == 1 else 's'} found{why}", mid)
     return out
 
 

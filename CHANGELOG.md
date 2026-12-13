@@ -10,6 +10,9 @@ v2 makes anidash installable by other people, on Linux and Windows.
 - Runtime dependencies are capped below their next breaking release (#11).
 - Linux installs come from the release wheel, not PyPI; the README and the update banner say so (#17).
 - The built-in engine starts with distro libtorrent builds that lack deprecated names (Arch's `libtorrent-rasterbar`): it used `enc_policy.enabled` / `enc_level.both` instead of the `pe_*` names.
+- Season-numbered shows are searched in every season spelling ("2nd Season", "S2", "Season 2"), so SubsPlease-style "S2" releases are found; the probe says when a show simply hasn't aired yet.
+- The Season page reloads once AniList is connected, instead of keeping the "AniList is not connected" error from before setup.
+- Linux window: no Qt traceback when Qt isn't installed, and no `main.native…` warnings from the JS bridge.
 
 ### New
 - **Windows 10/11** support: per-user installer (no admin; installs WebView2 if missing), Recycle Bin, Credential Manager, players found in Program Files/registry.

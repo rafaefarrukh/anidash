@@ -157,3 +157,20 @@ def test_watch_downloads_moves_from_staging_and_syncs(show, monkeypatch, home, f
     assert final.read_bytes() == b"\0" * 1000 and not staging.exists()  # moved, staging folder gone
     assert fake_engine.removed == ["c" * 40] and fake_engine.renamed == [] and pushed == [5]
     assert r["delete_after"] - r["downloaded_at"] == pytest.approx(30 * DAY)
+
+
+def test_season_spellings_are_all_searched(home, fake_nyaa):
+    # AniList's "2nd Season" vs SubsPlease's "S2": both spellings must find the release
+    assert nyaa.queries("Tensei Shitara Ken Deshita 2nd Season") == [
+        "Tensei Shitara Ken Deshita 2nd Season", "Tensei Shitara Ken Deshita S2", "Tensei Shitara Ken Deshita Season 2"]
+    assert nyaa.queries("Show:  Season 3") == ["Show: Season 3", "Show S3", "Show 3rd Season"]
+    assert nyaa.queries("Hotaru no Yomeiri") == ["Hotaru no Yomeiri"]
+    assert nyaa.queries("Mob Psycho 100") == ["Mob Psycho 100"]  # a number isn't a season
+    shows.upsert_media({"id": MID, "title": {"english": "Sword 2", "romaji": "Ken Deshita 2nd Season"}, "episodes": 12,
+                        "status": "RELEASING"})
+    db.x("INSERT INTO preference VALUES(?,?,?,?)", MID, 1, "SubsPlease", 1080)
+    a = db.one("SELECT * FROM anime WHERE anilist_id=?", MID)
+    fake_nyaa.feed["Ken Deshita S2"] = [item("[SubsPlease] Ken Deshita S2 - 03 (1080p) [A].mkv")]
+    c = jobs._candidates(a, 3, jobs._prefs(MID))
+    assert [x[3].title for x in c] == ["[SubsPlease] Ken Deshita S2 - 03 (1080p) [A].mkv"]
+    assert "SubsPlease Ken Deshita S2 1080p" in fake_nyaa.calls

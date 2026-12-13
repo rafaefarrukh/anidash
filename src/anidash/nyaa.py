@@ -36,6 +36,27 @@ def parse_size(s: str) -> int:
     return int(float(m.group(1)) * UNITS.get(m.group(2).upper(), 1)) if m else 0
 
 
+_SEASON = re.compile(r"^(?P<base>.+?)[\s:-]+(?:(?P<a>\d{1,2})(?:st|nd|rd|th)\s+Season|Season\s+(?P<b>\d{1,2})|S(?P<c>\d{1,2}))$", re.I)
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def queries(alias: str) -> list[str]:
+    """The alias plus its other season spellings. AniList says "2nd Season", SubsPlease and ToonsHub name the
+    same releases "S2", others "Season 2"; Nyaa matches words, so one spelling misses the rest."""
+    alias = " ".join(alias.split())
+    m = _SEASON.match(alias)
+    if not m:
+        return [alias]
+    base, n = m["base"], int(m["a"] or m["b"] or m["c"])
+    out: dict[str, str] = {}  # Nyaa ignores punctuation and case: "Show: Season 3" = "show season 3"
+    for q in (alias, f"{base} S{n}", f"{base} {_ordinal(n)} Season", f"{base} Season {n}"):
+        out.setdefault(re.sub(r"\W+", " ", q).strip().lower(), q)
+    return list(out.values())
+
+
 def search(query: str) -> list[Item]:
     global _last, _backoff_until
     if time.time() < _backoff_until:

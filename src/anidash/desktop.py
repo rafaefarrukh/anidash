@@ -1,6 +1,7 @@
 """The dashboard window (pywebview: WebKitGTK or Qt on Linux, WebView2 on Windows).
 Runs as its own process; finds the service through runtime.json."""
 import contextlib
+import importlib.util
 import logging
 import sys
 import threading
@@ -40,7 +41,7 @@ class Bridge:
     """Exposed to the dashboard as window.pywebview.api.*"""
 
     def __init__(self):
-        self.main = None
+        self._main = None  # underscore: pywebview exposes public attributes to JS and chokes on a Window's natives
 
     def open_url(self, url: str):
         u = urlparse(url)  # https anywhere; plain http only for a local service such as the qBittorrent Web UI
@@ -121,13 +122,20 @@ def main():
     bridge = Bridge()
     win = webview.create_window("anidash", f"http://127.0.0.1:{info['port']}/", js_api=bridge,
                                 width=1440, height=920, min_size=(1040, 640))
-    bridge.main = win
+    bridge._main = win
     paths.WEBVIEW_DIR.mkdir(parents=True, exist_ok=True)
     try:
         webview.start(lambda: _raise_loop(win, info), private_mode=False, storage_path=str(paths.WEBVIEW_DIR),
-                      icon=str(paths.ASSETS_DIR / "icon.png"))
+                      icon=str(paths.ASSETS_DIR / "icon.png"), gui=_gui())
     except webview.WebViewException as e:  # no GTK/Qt/WebView2: the dashboard works in any browser too
         _browser_fallback(info, str(e))
+
+
+def _gui() -> str | None:
+    """pywebview tries Qt first on KDE and logs a traceback when it isn't installed (the pipx default is GTK)."""
+    if sys.platform.startswith("linux") and importlib.util.find_spec("qtpy") is None:
+        return "gtk"
+    return None
 
 
 def _browser_fallback(info: dict, why: str) -> None:

@@ -449,9 +449,11 @@ class Component extends DCLogic {
     const [anime, downloads, jobs, events, settings, account] = await Promise.all([
       get('/api/anime', 'anime'), get('/api/downloads', 'downloads'), get('/api/jobs', 'jobs'), get('/api/events?limit=200', 'events'), get('/api/settings', 'settings'), get('/api/account', 'account')]);
     const first = !this.state.ready || !this.state.live;
+    const connected = !first && account?.user && account.user !== this.state.account?.user;  // just logged in (setup or Reconnect)
     this.setState(s => ({ live: true, ready: true, health, anime, downloads, jobs, events, settings, account,
       sDraft: s.sDraft._dirty ? s.sDraft : { ...settings }, page: first && !health.setup_done ? 'setup' : s.page }), () => { if (!quiet || first) this.ensureSel(); });
     if (first) { this.loadSeason(); if (!health.setup_done) this.loadSetup(); this.checkLib(settings.library_path); }
+    else if (connected) this.loadSeason();  // the first load may have failed with "AniList is not connected"
   }
   async loadSeason() {
     if (!this.state.live) return;

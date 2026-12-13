@@ -190,3 +190,15 @@ def test_quit_wait_terminates_leftover_windows(monkeypatch):
     assert cli.quit_running(wait=True) == 1 and terminated == [True]
     monkeypatch.setattr(psutil, "wait_procs", lambda procs, timeout: ([], list(procs)))  # unkillable
     assert cli.quit_running(wait=True) == 2
+
+
+def test_window_skips_qt_when_it_is_not_installed(monkeypatch):
+    # on KDE pywebview tries Qt first; without qtpy that logs a traceback before it falls back to GTK
+    from anidash import desktop
+    monkeypatch.setattr(desktop.sys, "platform", "linux")
+    monkeypatch.setattr(desktop.importlib.util, "find_spec", lambda name: None)
+    assert desktop._gui() == "gtk"
+    monkeypatch.setattr(desktop.importlib.util, "find_spec", lambda name: object())
+    assert desktop._gui() is None  # Qt installed ([qt] extra): pywebview chooses
+    monkeypatch.setattr(desktop.sys, "platform", "win32")
+    assert desktop._gui() is None
