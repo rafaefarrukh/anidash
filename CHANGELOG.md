@@ -4,6 +4,9 @@
 
 v2 makes anidash installable by other people, on Linux and Windows.
 
+### Pre-release fixes
+- Installs on Python 3.14+ (no libtorrent wheel there yet): the built-in engine then says how to get libtorrent or to use qBittorrent (#9).
+
 ### New
 - **Windows 10/11** support: per-user installer (no admin; installs WebView2 if missing), Recycle Bin, Credential Manager, players found in Program Files/registry.
 - **Packaging:** pipx (`anidash` on PyPI), AUR PKGBUILD, Windows installer (PyInstaller + Inno Setup), GitHub Actions CI on Linux + Windows.

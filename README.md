@@ -31,6 +31,8 @@ The window uses your distro's WebKitGTK, so install that first, then anidash wit
 pipx install --system-site-packages anidash
 anidash
 ```
+On Python 3.14 or newer, pip has no libtorrent yet: install your distro's libtorrent Python bindings (Arch: `libtorrent-rasterbar`, Debian/Ubuntu: `python3-libtorrent`) so `--system-site-packages` picks them up, or add `--python python3.13`, or use qBittorrent in setup.
+
 The first launch adds anidash to your app menu. No WebKitGTK? `pipx install "anidash[qt]"` uses Qt instead, and if neither is available the dashboard opens in your browser.
 
 ## First run

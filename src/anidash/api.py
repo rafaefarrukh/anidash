@@ -600,7 +600,9 @@ def setup_status():
     eng = db.setting("engine")
     try:
         dl = engine.get().health()
-    except Exception as e:  # libtorrent missing or the session failed to start
+    except engine.EngineUnavailable as e:  # libtorrent missing: the message says what to do
+        dl = {"ok": False, "version": None, "error": str(e)}
+    except Exception as e:  # the session failed to start
         dl = {"ok": False, "version": None, "error": f"{type(e).__name__}: {e}"}
     qb = dl if eng == "qbittorrent" else {"ok": False, "error": None, "version": None}
     lib = Path(db.setting("library_path"))

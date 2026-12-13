@@ -102,3 +102,4 @@ Finishing sets `setup_done` and runs `sync_schedule` (imports the Watching list)
 - qBittorrent running as a system service (`qbittorrent-nox@user`) must be stopped and started by the user around auto-setup.
 - Auto-setup replaces an existing Web UI login, and the UI warns first. People who already use the Web UI should use the manual path.
 - Nyaa can be ISP-blocked (a mirror is configurable). The RSS cap of 75 items per query still applies.
+- PyPI has libtorrent wheels for CPython 3.9–3.13 only. On newer Pythons anidash installs without it (an environment marker) and setup explains the options: the distro's libtorrent bindings via `pipx --system-site-packages`, Python 3.13, or qBittorrent.
