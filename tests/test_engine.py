@@ -84,3 +84,15 @@ def test_builtin_engine_without_libtorrent_says_what_to_do(home, monkeypatch):
     with client(monkeypatch) as c:
         dl = c.get("/api/setup").json()["downloads"]
     assert dl["ok"] is False and dl["error"].startswith("The built-in engine needs libtorrent")
+
+
+def test_settings_avoid_deprecated_libtorrent_names(monkeypatch):
+    # Arch's libtorrent-rasterbar is built without deprecated functions: enc_policy.enabled / enc_level.both
+    # don't exist there, only the pe_* names (the session then failed to start)
+    from types import SimpleNamespace as NS
+    lt = NS(__version__="2.1.3", alert_category=NS(error=1, status=2, storage=4),
+            enc_policy=NS(pe_enabled=1), enc_level=NS(pe_both=3))
+    eng = object.__new__(engine.LibtorrentEngine)
+    eng.lt, eng.port, eng._overrides = lt, 50000, {}
+    s = eng._settings(None)
+    assert s["out_enc_policy"] == s["in_enc_policy"] == 1 and s["allowed_enc_level"] == 3
