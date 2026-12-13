@@ -64,7 +64,9 @@ def sync_schedule(ids: list[int] | None = None) -> None:
         tracked = {r["anilist_id"] for r in db.q("SELECT anilist_id FROM anime")}
         for e in anilist.current_list(me["id"]):
             m = e["media"]
-            if m["id"] not in tracked and m["status"] in ("RELEASING", "NOT_YET_RELEASED"):
+            if m["id"] in tracked:
+                _lower_progress(m["id"], e.get("progress") or 0)
+            elif m["status"] in ("RELEASING", "NOT_YET_RELEASED"):
                 shows.upsert_media(m, progress=e.get("progress") or 0)
                 db.event("info", f"Imported {(m['title'] or {}).get('english') or m['title']['romaji']} from your AniList Watching list", m["id"])
         ids = [r["anilist_id"] for r in db.q("SELECT anilist_id FROM anime WHERE active=1")]
@@ -87,6 +89,24 @@ def sync_schedule(ids: list[int] | None = None) -> None:
                           (n["airingAt"], s["id"], n["episode"]))
                 upcoming += n["airingAt"] > time.time()
     db.event("info", f"Schedule synced · {len(ids)} shows, {upcoming} upcoming episodes")
+
+
+def _lower_progress(mid: int, progress: int) -> None:
+    """AniList is the source of truth: progress set back below what was skipped at tracking time means
+    you want those episodes after all. They are searched again with a fresh give-up clock (as Retry does).
+    Higher progress changes nothing here: anidash raises it itself as episodes download."""
+    a = db.one("SELECT skip_through, added_at, title_en, title_romaji FROM anime WHERE anilist_id=?", mid)
+    if not a or progress >= a["skip_through"]:
+        return
+    backlog = bool(db.setting("backlog"))  # off: episodes aired before tracking stay skipped, as at tracking time
+    with db.tx() as c:
+        c.execute("UPDATE anime SET skip_through=? WHERE anilist_id=?", (progress, mid))
+        n = c.execute("""UPDATE episode SET state='scheduled', search_from=? WHERE anilist_id=? AND state='skipped'
+                         AND number > ? AND number <= ? AND (? OR airs_at >= ?)""",
+                      (time.time(), mid, progress, a["skip_through"], backlog, a["added_at"])).rowcount
+    if n:
+        db.event("info", f"{a['title_en'] or a['title_romaji']}: AniList progress went back to {progress}; "
+                         f"fetching {n} skipped episode{'s' if n != 1 else ''} again", mid)
 
 
 # -- poll_releases ----------------------------------------------------------
