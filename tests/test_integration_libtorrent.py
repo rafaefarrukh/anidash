@@ -40,11 +40,14 @@ def seeder(tmp_path):
         ct = lt.create_torrent(fs, 65536)
     lt.set_piece_hashes(ct, str(src.parent))
     ti = lt.torrent_info(ct.generate())
-    port = free_port()
-    s = lt.session({**OFFLINE, "listen_interfaces": f"127.0.0.1:{port}"})
+    s = lt.session({**OFFLINE, "listen_interfaces": "127.0.0.1:0"})
     p = lt.add_torrent_params()
     p.ti, p.save_path, p.flags = ti, str(src.parent), lt.torrent_flags.seed_mode
     s.add_torrent(p)
+    # the session opens its socket asynchronously: a connect_peer before that is refused, and libtorrent
+    # waits min_reconnect_time (60 s) before retrying, longer than the tests wait (seen on Windows CI)
+    wait(lambda: s.listen_port() > 0, timeout=10, msg="seeder never listened")
+    port = s.listen_port()
     yield {"hash": str(ti.info_hashes().v1), "name": src.name, "port": port, "size": src.stat().st_size}
     s.pause()
 
