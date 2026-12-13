@@ -13,7 +13,7 @@ v2 makes anidash usable by other people: Linux first, Windows second, with an in
 ## 2. Process model
 ```
 anidash (launcher / autostart)
- ├─ single-instance lock ($RUNTIME/instance.lock); 2nd launch → POST /api/ui/show → exit
+ ├─ single-instance lock ($RUNTIME/instance.lock); 2nd launch → POST /api/ui/show → exit (if runtime.json's build id differs, i.e. the code was reinstalled under a running copy: POST /api/app/quit, wait for the lock, take over)
  ├─ main thread: tray icon  (falls back to "headless" when no tray host)
  ├─ thread: uvicorn + FastAPI on 127.0.0.1:<8787 or next free>
  ├─ thread: APScheduler jobs + resume watchdog (wall-clock vs monotonic jump > 2 min → catch-up)

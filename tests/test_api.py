@@ -155,7 +155,7 @@ def _media(mid, **kw):
 def test_discover_maps_cards_filters_and_caches(client, monkeypatch):
     calls = []
 
-    def gql(query, variables=None, token=None, auth=True):
+    def gql(query, variables=None, token=None, auth=True, patient=True):
         calls.append((variables, auth))
         return {"Page": {"pageInfo": {"hasNextPage": True}, "media": [_media(5), _media(6, mediaListEntry={"status": "PLANNING"})]}}
     monkeypatch.setattr(api.anilist, "gql", gql)
@@ -178,7 +178,7 @@ def test_discover_maps_cards_filters_and_caches(client, monkeypatch):
 def test_mylist_returns_every_entry_and_refreshes(client, monkeypatch):
     calls = []
 
-    def gql(query, variables=None, token=None, auth=True):
+    def gql(query, variables=None, token=None, auth=True, patient=True):
         calls.append(query)
         if "Viewer" in query:
             return {"Viewer": {"id": 9, "name": "you", "mediaListOptions": {"scoreFormat": "POINT_10"}}}
@@ -198,3 +198,23 @@ def test_mylist_returns_every_entry_and_refreshes(client, monkeypatch):
     assert len(calls) == n  # cached
     client.get("/api/mylist?refresh=true")
     assert len(calls) == n + 2  # both chunks again (the viewer id stays cached)
+
+
+def test_impatient_anilist_calls_fail_fast(monkeypatch):
+    """Discover/My list: an AniList outage or rate limit comes back at once, not after minutes of backoff."""
+    from anidash import anilist
+
+    class R:
+        def __init__(self, code, headers=None):
+            self.status_code, self.headers, self.text = code, headers or {}, "oops"
+    sleeps, codes = [], iter([500, 500, 429])
+    monkeypatch.setattr(anilist.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(anilist._http, "post", lambda *a, **k: R(next(codes), {"Retry-After": "60"}))
+    with pytest.raises(anilist.AniListError, match="trouble"):
+        anilist.gql("q", auth=False, patient=False)
+    assert sleeps == [1]
+    monkeypatch.setattr(anilist, "_locked_until", 0.0)
+    with pytest.raises(anilist.AniListError, match="rate limit"):
+        anilist.gql("q", auth=False, patient=False)
+    assert anilist._locked_until > 0
+    monkeypatch.setattr(anilist, "_locked_until", 0.0)

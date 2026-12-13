@@ -10,6 +10,8 @@
 - Watching: Remove mode is gone (each row has ✕), and so are the season selector and the Not tracked list.
 - Activity: the per-job Run now buttons are gone; the schedule is shown for information. Check for updates lives in Settings → About.
 - Settings is split into sections (General, Library, Downloads, Releases, AniList, About), with rarely used fields under Advanced and a Save bar that appears only when something changed.
+- Starting anidash after reinstalling it while the old copy still runs replaces the old copy instead of showing its window; restarts keep port 8787.
+- Discover and My list show AniList errors and rate limits at once instead of waiting minutes; My list is fetched in the background at start and kept for an hour (Refresh re-reads it).
 - The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
 
 ## 2.0.0 — unreleased (2.0.0rc1 is the test pre-release)

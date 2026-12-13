@@ -64,7 +64,8 @@ _locked_until = 0.0
 _http = httpx.Client(timeout=20, headers={"User-Agent": UA, "Accept": "application/json"})
 
 
-def gql(query: str, variables: dict | None = None, token: str | None = None, auth: bool = True) -> dict:
+def gql(query: str, variables: dict | None = None, token: str | None = None, auth: bool = True, patient: bool = True) -> dict:
+    """patient=False is for pages someone is waiting on: no minute-long backoff, the error comes back right away."""
     global _locked_until
     headers = {}
     if auth:
@@ -75,13 +76,15 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
     for attempt in range(4):
         wait = _locked_until - time.time()
         if wait > 0:
+            if not patient:
+                raise AniListError(f"AniList rate limit: try again in {int(wait) + 1} s")
             time.sleep(wait)
         _bucket.take()
         with _sem:
             try:
                 r = _http.post(URL, json={"query": query, "variables": variables or {}}, headers=headers)
             except httpx.HTTPError as e:
-                if attempt == 3:
+                if attempt == 3 or not patient:
                     raise AniListError(f"network error: {e}") from e
                 time.sleep(5 * (attempt + 1))
                 continue
@@ -90,9 +93,14 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
             secs = int(ra) if ra.isdigit() else 65
             _locked_until = time.time() + secs
             log.warning("AniList 429, backing off %ss", secs)
+            if not patient:
+                raise AniListError(f"AniList rate limit: try again in {secs} s")
             continue
         if r.status_code >= 500:
-            time.sleep(10 * (attempt + 1))
+            log.warning("AniList HTTP %s: %s", r.status_code, r.text[:300])
+            if not patient and attempt:
+                raise AniListError(f"AniList is having trouble (HTTP {r.status_code}); try again later")
+            time.sleep(10 * (attempt + 1) if patient else 1)
             continue
         if "json" not in r.headers.get("content-type", ""):
             raise AniListError(f"HTTP {r.status_code} with non-JSON body (Cloudflare?)")
@@ -102,7 +110,9 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
                 e.get("status") == 401 or "token" in (e.get("message") or "").lower() for e in errors):
             raise AuthError("AniList refused the token (expired?). Reconnect in Settings.")
         if errors:
-            raise AniListError("; ".join(e.get("message", "?") for e in errors))
+            msg = "; ".join(e.get("message", "?") for e in errors)
+            log.warning("AniList error (HTTP %s): %s", r.status_code, msg)
+            raise AniListError(msg)
         return body["data"]
     raise AniListError("AniList rate limit, gave up after retries")
 
@@ -144,17 +154,17 @@ def search(q: str = "", page: int = 1, format: str | None = None, status: str | 
           media(search:$q, type:ANIME, isAdult:false, format_in:$f, status:$st, season:$s, seasonYear:$y, genre_in:$g, sort:$sort){{
             {MEDIA_CARD} {"mediaListEntry { status }" if token else ""} }} }} }}""",
             {"q": q or None, "p": page, "f": [format] if format else None, "st": status, "s": season, "y": year,
-             "g": [genre] if genre else None, "sort": sorts}, auth=bool(token))["Page"]
+             "g": [genre] if genre else None, "sort": sorts}, auth=bool(token), patient=False)["Page"]
     return {"media": d["media"], "has_next": d["pageInfo"]["hasNextPage"]}
 
 
-def full_list(user_id: int) -> list[dict]:
+def full_list(user_id: int, patient: bool = False) -> list[dict]:
     """Every entry on the user's anime list, all statuses, in chunks of 500."""
     out, chunk = [], 1
     while chunk < 20:
         d = gql(f"""query($u:Int,$c:Int){{ MediaListCollection(userId:$u, type:ANIME, chunk:$c, perChunk:500){{ hasNextChunk
             lists{{ isCustomList entries{{ status score progress updatedAt startedAt{{ year month day }} completedAt{{ year month day }}
-              media{{ {MEDIA_CARD} }} }} }} }} }}""", {"u": user_id, "c": chunk})["MediaListCollection"]
+              media{{ {MEDIA_CARD} }} }} }} }} }}""", {"u": user_id, "c": chunk}, patient=patient)["MediaListCollection"]
         out += [e for lst in d["lists"] if not lst.get("isCustomList") for e in lst["entries"]]
         if not d["hasNextChunk"]:
             break
@@ -163,7 +173,7 @@ def full_list(user_id: int) -> list[dict]:
 
 
 def genres() -> list[str]:
-    return gql("query { GenreCollection }", auth=False)["GenreCollection"]
+    return gql("query { GenreCollection }", auth=False, patient=False)["GenreCollection"]
 
 
 def current_list(user_id: int) -> list[dict]:

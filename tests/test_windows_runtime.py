@@ -202,3 +202,41 @@ def test_window_skips_qt_when_it_is_not_installed(monkeypatch):
     assert desktop._gui() is None  # Qt installed ([qt] extra): pywebview chooses
     monkeypatch.setattr(desktop.sys, "platform", "win32")
     assert desktop._gui() is None
+
+
+def test_second_launch_of_same_build_shows_window(monkeypatch):
+    from anidash import service
+    info = {"port": 1, "token": "t", "pid": 1, "build": runtime.build_id()}
+    calls = []
+    monkeypatch.setattr(runtime, "running", lambda: info)
+    monkeypatch.setattr(runtime, "call", lambda method, path, i=None, **kw: calls.append(path))
+    assert service._hand_over(open_window=True) == 0 and calls == ["/api/ui/show"]
+
+
+def test_launch_of_new_code_replaces_the_old_instance(monkeypatch):
+    """pipx --force/paru replaced the files while the old code kept running: the new launch takes over."""
+    from anidash import service
+    info = {"port": 1, "token": "t", "pid": 1, "version": "2.0.0rc1"}  # rc1 wrote no build id
+    calls, locks = [], iter([False, True])
+    monkeypatch.setattr(runtime, "running", lambda: info)
+    monkeypatch.setattr(runtime, "call", lambda method, path, i=None, **kw: calls.append(path))
+    monkeypatch.setattr(runtime, "acquire_lock", lambda: next(locks))
+    monkeypatch.setattr(service.time, "sleep", lambda s: None)
+    assert service._hand_over(open_window=True) is None and calls == ["/api/app/quit"]
+
+
+def test_free_port_reuses_a_just_closed_port():
+    import socket
+    srv = socket.socket()
+    if sys.platform != "win32":
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen()
+    cli_s = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    conn.close()  # server side closes first: its end sits in TIME_WAIT
+    cli_s.close()
+    srv.close()
+    if sys.platform != "win32":
+        assert runtime.free_port(port) == port
