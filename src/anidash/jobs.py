@@ -109,7 +109,7 @@ def _candidates(a, number: int, prefs, min_version: int = 1):
     seen = {r["infohash"] for r in db.q("SELECT infohash FROM skipped WHERE anilist_id=? AND number=?", a["anilist_id"], number)}
     out = []
     for pr in prefs:
-        for it in _search(f"{pr['grp']} {a['search_alias']} {pr['resolution']}p"):
+        for it in (it for q in nyaa.queries(a["search_alias"]) for it in _search(f"{pr['grp']} {q} {pr['resolution']}p")):
             if it.infohash in seen:
                 continue
             seen.add(it.infohash)

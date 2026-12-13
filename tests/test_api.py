@@ -101,3 +101,16 @@ def test_health_reports_library_problem(client, monkeypatch):
     from anidash import jobs
     monkeypatch.setitem(jobs.LIBRARY, "problem", "The library folder /x is not available")
     assert "not available" in client.get("/api/health").json()["library_problem"]
+
+
+def test_probe_merges_season_spellings_and_explains_unaired(client, monkeypatch):
+    from anidash import nyaa, shows
+    shows.upsert_media({"id": 7, "title": {"english": "Sword 2", "romaji": "Ken Deshita 2nd Season"}, "episodes": 12,
+                        "status": "NOT_YET_RELEASED"})
+    feed = {"Ken Deshita S2": ["[SubsPlease] Ken Deshita S2 - 01 (1080p) [A].mkv", "[SubsPlease] Ken Deshita S2 - 01 (720p) [B].mkv"],
+            "Ken Deshita 2nd Season": ["[Erai-raws] Ken Deshita 2nd Season - 01 [1080p][Multiple Subtitle]"]}
+    monkeypatch.setattr(nyaa, "search", lambda q: [nyaa.Item(t, "0" * 40, 1, 1, True) for t in feed.get(q, [])])
+    assert client.post("/api/anime/7/probe", headers=H).json() == {"SubsPlease": [720, 1080], "Erai-raws": [1080]}
+    feed.clear()
+    assert client.post("/api/anime/7/probe", headers=H).json() == {}
+    assert "hasn't started airing" in db.one("SELECT message FROM event ORDER BY id DESC LIMIT 1")["message"]
