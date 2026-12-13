@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 — unreleased
+## 2.0.0 — unreleased (2.0.0rc1 is the test pre-release)
 
 v2 makes anidash installable by other people, on Linux and Windows.
 
