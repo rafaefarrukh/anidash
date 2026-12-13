@@ -206,13 +206,21 @@ def test_api_lists_players_and_validates(client, installed):
     assert client.patch("/api/settings", json={"player": "mpv"}, headers=H).json()["player"] == "mpv"
 
 
-def test_api_play_reports_player_and_missing_choice(client, home, installed, launched):
+def test_api_play_reports_player_and_missing_choice(client, home, installed, launched, monkeypatch):
     f = home / "Anime" / "S" / "S - 01.mkv"
     f.parent.mkdir(parents=True)
     f.write_text("x")
     db.x("INSERT INTO anime(anilist_id, display_title, search_alias, added_at) VALUES(1,'S','S',0)")
     db.x("INSERT INTO episode(anilist_id, number, state, file_path) VALUES(1,1,'done',?)", str(f))
     installed["vlc"] = ["/usr/bin/vlc"]
+    monkeypatch.setattr(api, "_bg", lambda fn, *a: fn(*a))
+    pushed = []
+    monkeypatch.setattr(api.jobs.anilist, "push_progress", lambda mid, n: pushed.append(n) or n)
+    r = client.post("/api/play/1/1", headers=H).json()
+    assert pushed == [1] and db.one("SELECT progress FROM anime WHERE anilist_id=1")["progress"] == 1  # default: on play
+    db.set_settings({"progress_sync": "download"})
+    client.post("/api/play/1/1", headers=H)
+    assert pushed == [1]  # not on play any more
     r = client.post("/api/play/1/1", headers=H).json()
     assert r["player"] == "vlc" and r["label"] == "VLC" and r["hint"] is False and launched[-1][-1] == str(f.resolve())
     db.set_settings({"player": "mpc-hc"})

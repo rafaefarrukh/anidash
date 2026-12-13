@@ -36,7 +36,8 @@ Why separate processes: GTK/WinForms and the tray each want the main thread, so 
 `ANIDASH_HOME` puts everything under one folder (tests, portable use).
 
 ## 4. Data model changes (migration 1, `PRAGMA user_version`)
-- `anime.skip_through`: AniList progress when the show was tracked. Episodes ≤ this are inserted as `skipped`. If AniList progress later goes *below* it (seen on the daily or manual sync), `skip_through` follows it down and those skipped episodes are searched again with a fresh give-up clock; higher progress changes nothing (anidash raises it itself as episodes download).
+- `anime.skip_through`: AniList progress when the show was tracked. Episodes ≤ this are inserted as `skipped`. If AniList progress later goes *below* it (seen on the daily or manual sync), `skip_through` follows it down and those skipped episodes are searched again with a fresh give-up clock; higher progress changes nothing.
+- `anime.progress`: AniList progress as last seen (full sync, or anidash's own push); the Library marks episodes ≤ it as watched. Setting `progress_sync` says when anidash pushes progress: `play` (default: Play in the dashboard), `download` (when the file lands) or `never`. The Library's *Mark watched* pushes in every mode. A push never lowers AniList's value; a failed push leaves `episode.anilist_synced=0` for `retry_sync`.
 - `episode.replace_started`: timestamp for the v2-replacement timeout.
 - New episode state `skipped` (never fetched, hidden).
 - Settings: v1 `config.toml` (port, client ID, qBit user) is folded into the `settings` table. `seed_ratio` and `seed_hours` are dropped. Added: `backlog`, `vlc_path` (Phase 5: replaced by `player`), `qbit_username`, `anilist_client_id`, `token_expires`, `setup_done`.

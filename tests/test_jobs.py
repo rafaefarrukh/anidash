@@ -171,6 +171,7 @@ def test_watch_downloads_moves_from_staging_and_syncs(show, monkeypatch, home, f
     staging.mkdir(parents=True)
     (staging / src).write_bytes(b"\0" * 1000)
     pushed = []
+    db.set_settings({"progress_sync": "download"})
     fake_engine.items = [Torrent("c" * 40, src, "uploading", 1.0, str(staging), 0, files=[File(src, 1000)])]
     monkeypatch.setattr(jobs.anilist, "push_progress", lambda mid, n: pushed.append(n) or n)
     jobs.watch_downloads()
@@ -197,3 +198,30 @@ def test_season_spellings_are_all_searched(home, fake_nyaa):
     c = jobs._candidates(a, 3, jobs._prefs(MID))
     assert [x[3].title for x in c] == ["[SubsPlease] Ken Deshita S2 - 03 (1080p) [A].mkv"]
     assert "SubsPlease Ken Deshita S2 1080p" in fake_nyaa.calls
+
+
+def test_progress_is_not_pushed_on_download_by_default(show, monkeypatch, home, fake_engine):
+    now = time.time()
+    add_ep(5, now - DAY, state="downloading", infohash="d" * 40, queued_at=now - 600)
+    src = "[SubsPlease] Tesuto Sho - 05 (1080p) [A].mkv"
+    staging = files.incoming("d" * 40)
+    staging.mkdir(parents=True)
+    (staging / src).write_bytes(b"\0" * 1000)
+    fake_engine.items = [Torrent("d" * 40, src, "uploading", 1.0, str(staging), 0, files=[File(src, 1000)])]
+    monkeypatch.setattr(jobs.anilist, "push_progress", lambda mid, n: pytest.fail("pushed on download"))
+    jobs.watch_downloads()
+    assert ep(5)["state"] == "done" and ep(5)["anilist_synced"] == 1  # nothing owed, so retry_sync leaves it alone
+    jobs.retry_sync()
+
+
+def test_mark_watched_pushes_and_queues_on_failure(show, monkeypatch):
+    add_ep(3, time.time() - DAY, state="done")
+    db.x("UPDATE episode SET anilist_synced=1")
+
+    def down(mid, n):
+        raise jobs.anilist.AniListError("down")
+    monkeypatch.setattr(jobs.anilist, "push_progress", down)
+    assert jobs.mark_watched(MID, 3) is None and ep(3)["anilist_synced"] == 0  # owed: retry_sync will send it
+    monkeypatch.setattr(jobs.anilist, "push_progress", lambda mid, n: max(n, 2))
+    jobs.retry_sync()
+    assert ep(3)["anilist_synced"] == 1 and db.one("SELECT progress FROM anime WHERE anilist_id=?", MID)["progress"] == 3
