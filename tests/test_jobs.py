@@ -130,6 +130,29 @@ def test_sync_schedule_skips_watched_and_respects_backlog(home, monkeypatch):
     assert [states[n] for n in range(1, 9)] == ["skipped"] * 6 + ["scheduled"] * 2
 
 
+def test_lowering_anilist_progress_fetches_skipped_episodes(home, monkeypatch):
+    # tracked with progress 2 (episodes 1-2 skipped), then progress set back to 0 on AniList
+    now = time.time()
+    shows.upsert_media({"id": MID, "title": {"romaji": "Tesuto"}, "episodes": 12, "status": "RELEASING"}, progress=2)
+    db.x("UPDATE anime SET added_at=? WHERE anilist_id=?", now, MID)
+    nodes = [{"episode": n, "airingAt": int(now + (n - 4.5) * DAY)} for n in range(1, 6)]  # 1..4 aired
+    monkeypatch.setattr(jobs.anilist, "schedules", lambda ids: [{"id": MID, "episodes": 12, "status": "RELEASING", "nodes": nodes}])
+    monkeypatch.setattr(jobs.anilist, "viewer", lambda: {"id": 1})
+    progress = {"p": 2}
+    monkeypatch.setattr(jobs.anilist, "current_list", lambda uid: [{"progress": progress["p"], "media": {"id": MID}}])
+    jobs.sync_schedule()
+    assert [ep(n)["state"] for n in range(1, 6)] == ["skipped"] * 2 + ["scheduled"] * 3
+    add_ep(6, now - DAY, state="done")
+    progress["p"] = 5  # higher progress (anidash pushes it as it downloads): nothing changes
+    jobs.sync_schedule()
+    assert [ep(n)["state"] for n in range(1, 3)] == ["skipped"] * 2
+    progress["p"] = 0
+    jobs.sync_schedule()
+    assert [ep(n)["state"] for n in range(1, 6)] == ["scheduled"] * 5 and ep(6)["state"] == "done"
+    assert ep(1)["search_from"] and db.one("SELECT skip_through FROM anime WHERE anilist_id=?", MID)["skip_through"] == 0
+    assert "fetching 2 skipped episodes again" in db.one("SELECT message FROM event ORDER BY id DESC LIMIT 1 OFFSET 1")["message"]
+
+
 def test_stalled_replacement_keeps_v1(show, monkeypatch, home):
     now = time.time()
     add_ep(5, now - DAY, state="done", infohash="b" * 40, old_hash="a" * 40, old_path=str(home / "Anime/x.mkv"),
