@@ -2,7 +2,7 @@
 pkgname=anidash
 pkgver=2.0.0
 pkgrel=1
-pkgdesc="Follow your AniList Watching list: new episodes are found on Nyaa, downloaded with qBittorrent, named and synced back"
+pkgdesc="Follow your AniList Watching list: new episodes are found on Nyaa, downloaded (built-in engine or qBittorrent), named and synced back"
 arch=('any')
 url="https://github.com/rafaefarrukh/anidash"
 license=('MIT')
@@ -27,7 +27,7 @@ optdepends=(
   'gnome-shell-extension-appindicator: tray icon on GNOME'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')  # replace with the real sum: updpkgsums
+sha256sums=('SKIP')  # after tagging v$pkgver: run updpkgsums (the tarball doesn't exist before the tag)
 
 build() {
   cd "$pkgname-$pkgver"
