@@ -7,7 +7,16 @@ permissions:
   contents: write
 
 jobs:
+  # The setup.exe, wheel and updater all use __version__; a tag that disagrees would publish the wrong version
+  # (e.g. a "2.0.0" installer as the v2.0.0rc1 pre-release).
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 packaging/check_tag.py "${{ github.ref_name }}"
+
   python:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +44,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   windows:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

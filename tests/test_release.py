@@ -73,3 +73,15 @@ def test_winget_manifests_from_release_sums(tmp_path):
         fill.fill("2.0.0rc1", sums, "2026-11-02", tmp_path)  # winget gets final releases only
     with pytest.raises(SystemExit):
         fill.fill("2.0.1", sums, "2026-11-02", tmp_path)  # not in SHA256SUMS.txt
+
+
+def test_release_tag_must_match_version():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_tag", Path(__file__).parents[1] / "packaging" / "check_tag.py")
+    ct = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ct)
+    from anidash import __version__
+    assert ct.version() == __version__
+    assert ct.check(f"v{__version__}", __version__) is None
+    assert ct.check("v2.0.0rc1", "2.0.0")  # the case this guards: rc tag on a final version
+    assert ct.check("2.0.0", "2.0.0")  # no leading v
