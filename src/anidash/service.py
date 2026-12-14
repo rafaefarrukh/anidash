@@ -8,6 +8,8 @@ import sys
 import threading
 import time
 
+import httpx
+
 from . import APP, __version__, paths, runtime
 
 log = logging.getLogger("anidash")
@@ -38,19 +40,43 @@ def _v1_active() -> bool:
     return bool(h) and h.get("app") != APP
 
 
+def _hand_over(open_window: bool) -> int | None:
+    """Another process holds the instance lock. Same code: ask it to show its window and exit (0, or 1 if it never
+    answers). Older code (anidash was reinstalled while running): ask it to quit and take over (None = we hold the lock)."""
+    for _ in range(40):
+        live = runtime.running()
+        if live:
+            break
+        time.sleep(0.25)
+    else:
+        log.error("another anidash is starting but never came up; see %s", paths.LOG_DIR)
+        return 1
+    if live.get("build") == runtime.build_id():
+        if open_window:
+            try:
+                runtime.call("POST", "/api/ui/show", live)
+            except httpx.HTTPError as e:
+                log.error("the running anidash did not open its window: %s", e)
+                return 1
+        return 0
+    log.info("replacing the running anidash %s (pid %s) with this install", live.get("build") or live.get("version"), live.get("pid"))
+    with contextlib.suppress(httpx.HTTPError):
+        runtime.call("POST", "/api/app/quit", live)
+    for _ in range(120):  # it saves torrent resume data before it exits
+        if runtime.acquire_lock():
+            return None
+        time.sleep(0.25)
+    log.error("the old anidash (pid %s) did not quit; quit it from its tray icon and start anidash again", live.get("pid"))
+    return 1
+
+
 def run(tray: bool = True, open_window: bool = False) -> int:
     paths.ensure()
     setup_logging()
     if not runtime.acquire_lock():  # second launch: show the running instance's window instead
-        for _ in range(40):
-            live = runtime.running()
-            if live:
-                if open_window:
-                    runtime.call("POST", "/api/ui/show", live)
-                return 0
-            time.sleep(0.25)
-        log.error("another anidash is starting but never came up; see %s", paths.LOG_DIR)
-        return 1
+        handed = _hand_over(open_window)
+        if handed is not None:
+            return handed
     if sys.platform != "win32":
         from . import autostart
         autostart.install_desktop_entry()
@@ -82,6 +108,9 @@ def run(tray: bool = True, open_window: bool = False) -> int:
     runtime.write(port, token)
     log.info("anidash %s listening on http://127.0.0.1:%d", __version__, port)
     threading.Thread(target=_start_engine, name="engine-start", daemon=True).start()  # resumes saved torrents
+    warm = threading.Timer(20, api.prefetch_mylist)  # after the start-up jobs' AniList calls
+    warm.daemon = True
+    warm.start()
 
     def shutdown(*_):
         ui.request_quit()

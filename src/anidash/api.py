@@ -299,22 +299,36 @@ def cancel(mid: int, n: int):
 
 # -- Discover / My list ----------------------------------------------------
 CACHE_TTL = 600
+LIST_TTL = 3600  # My list changes only through AniList: Track/remove/Refresh drop it, and it is prefetched at start
 _cache: dict[tuple, tuple[float, object]] = {}
 MEDIA_FORMATS = ("TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC")
 MEDIA_STATUSES = ("RELEASING", "FINISHED", "NOT_YET_RELEASED", "CANCELLED", "HIATUS")
 
 
-def _cached(key: tuple, fn):
-    """AniList is rate-limited (shared with the background jobs): the same query within 10 min is answered locally."""
+def _cached(key: tuple, fn, ttl: int = CACHE_TTL):
+    """AniList is rate-limited (shared with the background jobs): the same query within `ttl` is answered locally."""
     now = time.time()
-    if key not in _cache or now - _cache[key][0] > CACHE_TTL:
+    if key not in _cache or now - _cache[key][0] > ttl:
         try:
             _cache[key] = (now, fn())
         except anilist.AuthError as e:
             raise HTTPException(401, str(e))
         except anilist.AniListError as e:
+            log.warning("%s: %s", key[0], e)
             raise HTTPException(502, str(e))
     return _cache[key][1]
+
+
+def _my_entries() -> list[dict]:
+    uid = _cached(("viewer",), lambda: anilist.viewer()["id"], ttl=86400)
+    return _cached(("mylist", uid), lambda: anilist.full_list(uid), ttl=LIST_TTL)
+
+
+def prefetch_mylist() -> None:
+    """Warm My list in the background at start, so the page opens at once (it is one big AniList query)."""
+    if vault.get("anilist_token"):
+        with suppress(HTTPException):
+            _my_entries()
 
 
 def forget_list() -> None:
@@ -360,8 +374,7 @@ def discover(q: str = "", page: int = 1, format: str | None = None, status: str 
 def mylist(refresh: bool = False):
     if refresh:
         forget_list()
-    uid = _cached(("viewer",), lambda: anilist.viewer()["id"])
-    entries = _cached(("mylist", uid), lambda: anilist.full_list(uid))
+    entries = _my_entries()
     tracked = _tracked()
     return [{**card(e["media"], tracked), "list_status": e["status"], "score": e.get("score"), "progress": e.get("progress") or 0,
              "started": _date(e.get("startedAt")), "completed": _date(e.get("completedAt")), "updated": ms(e.get("updatedAt"))}
@@ -677,6 +690,7 @@ def set_token(body: TokenIn):
     now = time.time()
     db.set_settings({"token_issued": now, "token_expires": now + (body.expires_in or 365 * 86400)})
     _account_cache.clear()
+    _cache.clear()  # Discover/My list answers belong to the old account
     db.event("info", f"AniList connected as @{v['name']}")
     return {"user": v["name"]}
 
