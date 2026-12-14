@@ -2,7 +2,7 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-> Status: anidash has applied (or will apply after v2.0.0) to the SignPath Foundation program. Until a release says it is signed, the Windows installer is **unsigned**, and Windows SmartScreen shows "Windows protected your PC": choose *More info → Run anyway* (see the README's Windows FAQ).
+> Status: anidash has applied (or will apply after v2.1.0) to the SignPath Foundation program. Until a release says it is signed, the Windows installer is **unsigned**, and Windows SmartScreen shows "Windows protected your PC": choose *More info → Run anyway* (see the README's Windows FAQ).
 
 ## What gets signed
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.1.0 — unreleased
+## 2.1.0 — unreleased (2.1.0rc1 is the test pre-release)
+
+2.0.0 was never released: 2.1.0 is the first v2 release and includes everything below, from the 2.0.0 section on.
 
 - New setting *Update AniList progress*: when you play an episode in anidash (new default), when it downloads (the old behaviour), or never. The Library marks watched episodes and has a *Mark watched* button for episodes you played elsewhere.
 - New look: the dashboard uses the Plum design system, in Light (default) or Dark (moon button in the top bar, or Settings → General → Theme, which can also follow your system). Every state shows an icon and a word.
@@ -14,7 +16,7 @@
 - Discover and My list show AniList errors and rate limits at once instead of waiting minutes; My list is fetched in the background at start and kept for an hour (Refresh re-reads it).
 - The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
 
-## 2.0.0 — unreleased (2.0.0rc1 is the test pre-release)
+## 2.0.0 — not released (tested as 2.0.0rc1; shipped in 2.1.0)
 
 v2 makes anidash installable by other people, on Linux and Windows.
 
