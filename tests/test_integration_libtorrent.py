@@ -31,7 +31,7 @@ def listening_session():
     """A seeding session whose socket is open. It opens asynchronously, and a connect_peer before that is
     refused and only retried after min_reconnect_time (60 s), longer than the tests wait. Polling
     listen_port() wasn't enough on Windows CI (stayed 0 for 10 s), so wait for libtorrent's own verdict and
-    retry on a fresh port if the listen failed."""
+    retry on a fresh port if the TCP listen failed."""
     errors = []
     for _ in range(5):
         port = free_port()
@@ -46,7 +46,8 @@ def listening_session():
                     return s, port
                 if kind == "listen_failed_alert":
                     errors.append(a.message())
-                    deadline = 0
+                    if a.socket_type == lt.socket_type_t.tcp:  # a uTP (UDP) bind can fail on Windows' reserved
+                        deadline = 0                           # port ranges while TCP listens fine; uTP is off anyway
         s.pause()
     pytest.fail(f"seeder never listened: {errors}")
 
