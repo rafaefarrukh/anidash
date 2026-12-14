@@ -24,8 +24,8 @@ Goal: anyone on Windows 10/11 installs one `setup.exe`, connects AniList, picks 
 - [x] **M3** PyPI: not used (decided 2026-12-13: Linux pipx installs come from the release wheel). Phase 1 makes the PyPI job opt-in (repo variable `PUBLISH_PYPI=true`).
 - [ ] **M4** Cloud environment network access must allow PyPI and GitHub (the default *Trusted* policy does). Nothing else is needed: tests don't hit AniList/Nyaa.
 - [ ] **M5** Before each release: run the phase's manual Windows checks on real Windows 11 (and Windows 10 if you can borrow one).
-- [ ] **M6** After v2.0.0 is out: apply to SignPath Foundation (signpath.org/apply). Phase 6 prepares the code signing policy page they require.
-- [ ] **M7** After v2.0.0: submit the winget manifest Phase 6 generates (PR to `microsoft/winget-pkgs`).
+- [ ] **M6** After v2.1.0 is out (2.0.0 was skipped): apply to SignPath Foundation (signpath.org/apply). Phase 6 prepares the code signing policy page they require.
+- [ ] **M7** After v2.1.0: submit the winget manifest Phase 6 generates (PR to `microsoft/winget-pkgs`).
 
 ---
 

@@ -1,8 +1,8 @@
 # Manual release checks
 
-What CI can't check: real desktops, real downloads, real Windows UI. Run these on the **v2.0.0rc1 pre-release** before tagging v2.0.0 (PLAN M5, issue #15). Tick as you go; note anything odd under the item.
+What CI can't check: real desktops, real downloads, real Windows UI. Run these on the **v2.1.0rc1 pre-release** before tagging v2.1.0 (2.0.0 was skipped) (PLAN M5, issue #15). Tick as you go; note anything odd under the item.
 
-Get the builds from the [v2.0.0rc1 release](https://github.com/rafaefarrukh/anidash/releases/tag/v2.0.0rc1): `anidash-2.0.0rc1-setup.exe` (Windows) and `anidash-2.0.0rc1-py3-none-any.whl` (Linux). For a clean slate on Linux, `ANIDASH_HOME=/tmp/ad anidash` keeps everything in one folder.
+Get the builds from the [v2.1.0rc1 release](https://github.com/rafaefarrukh/anidash/releases/tag/v2.1.0rc1): `anidash-2.1.0rc1-setup.exe` (Windows) and `anidash-2.1.0rc1-py3-none-any.whl` (Linux). For a clean slate on Linux, `ANIDASH_HOME=/tmp/ad anidash` keeps everything in one folder.
 
 ## Every platform (once per OS)
 - [ ] First run: setup opens; *Connect AniList* logs in without copy-paste.
@@ -22,7 +22,7 @@ Get the builds from the [v2.0.0rc1 release](https://github.com/rafaefarrukh/anid
 - [ ] Tray icon appears in the system tray.
 - [ ] Trash goes to the KDE Trash (`~/.local/share/Trash`), restorable from Dolphin.
 - [ ] Python 3.14 (if your system Python is 3.14): with `libtorrent-rasterbar` installed, the built-in engine runs; without it, setup shows the "needs libtorrent" message instead of crashing.
-- [ ] PKGBUILD (after the v2.0.0 tag): `paru -Si python-pywebview python-pystray python-qbittorrent-api` all exist; `updpkgsums && makepkg -si` builds and installs; `check()` passes (issue #12).
+- [ ] PKGBUILD (after the v2.1.0 tag): `paru -Si python-pywebview python-pystray python-qbittorrent-api` all exist; `updpkgsums && makepkg -si` builds and installs; `check()` passes (issue #12).
 
 ## Linux — GNOME (a VM or live USB is fine, e.g. Fedora Workstation or Ubuntu)
 - [ ] Install via pipx as above, with the distro packages from the README table.
@@ -57,4 +57,4 @@ Players (Phase 5)
 - [ ] A library path with spaces and non-ASCII characters (e.g. `D:\Anime Ünïcode`) plays fine.
 
 Update flow (Phase 6)
-- [ ] With rc1 installed and v2.0.0 published as a release: *Check now* shows the 2.0.0 banner; *Update now* downloads, installs silently and restarts anidash at 2.0.0.
+- [ ] With 2.1.0rc1 installed and v2.1.0 published as a release: *Check now* shows the 2.1.0 banner; *Update now* downloads, installs silently and restarts anidash at 2.1.0.

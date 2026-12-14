@@ -94,7 +94,7 @@ Finishing sets `setup_done` and runs `sync_schedule` (imports the Watching list)
 3. Verify the AUR dependency names; fill in `sha256sums` with `updpkgsums`.
 4. ~~PyPI trusted publisher.~~ Not used: Linux installs come from the release wheel. `release.yml` keeps the opt-in `PUBLISH_PYPI` job in case that changes.
 5. Manual test on real desktops: KDE + GNOME (with and without the AppIndicator extension), and Windows 11 per the *manual Windows checks* of each phase in `docs/PLAN.md` (M5).
-6. Code signing: apply to SignPath Foundation after v2.0.0 (M6); until then SmartScreen warns (README → Windows FAQ).
+6. Code signing: apply to SignPath Foundation after v2.1.0 (M6); until then SmartScreen warns (README → Windows FAQ).
 7. Submit the winget manifest (`packaging/winget/fill.py`, M7).
 
 ## 10. Known limits

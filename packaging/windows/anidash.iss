@@ -2,13 +2,13 @@
 ; Build (ci.yml and release.yml do this):
 ;   python packaging\windows\make_version.py && pyinstaller packaging\windows\anidash.spec --noconfirm
 ;   curl -L -o packaging\windows\MicrosoftEdgeWebview2Setup.exe https://go.microsoft.com/fwlink/p/?LinkId=2124703
-;   iscc /DAppVersion=2.0.0 /DAppNumVersion=2.0.0.0 packaging\windows\anidash.iss
+;   iscc /DAppVersion=2.1.0 /DAppNumVersion=2.1.0.0 packaging\windows\anidash.iss
 ; The WebView2 bootstrapper is downloaded at build time, never committed.
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.1.0"
 #endif
 #ifndef AppNumVersion
-  #define AppNumVersion "2.0.0.0"
+  #define AppNumVersion "2.1.0.0"
 #endif
 
 [Setup]

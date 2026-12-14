@@ -18,7 +18,7 @@ Linux and Windows 10/11. Everything runs on your computer; the dashboard is only
 sudo pacman -S python-gobject webkit2gtk-4.1 libayatana-appindicator python-pipx          # Arch, until the AUR package is out
 sudo apt install python3-gi gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1 pipx    # Debian / Ubuntu
 sudo dnf install python3-gobject webkit2gtk4.1 libayatana-appindicator-gtk3 pipx       # Fedora
-pipx install --system-site-packages https://github.com/rafaefarrukh/anidash/releases/download/v2.0.0/anidash-2.0.0-py3-none-any.whl
+pipx install --system-site-packages https://github.com/rafaefarrukh/anidash/releases/download/v2.1.0/anidash-2.1.0-py3-none-any.whl
 anidash
 ```
 
