@@ -106,9 +106,10 @@ def install_desktop_entry() -> None:
     entry = data / "applications" / f"{APP}.desktop"
     icon = data / "icons/hicolor/512x512/apps" / f"{APP}.png"
     try:
-        if not icon.exists():
+        src = paths.ASSETS_DIR / "icon.png"
+        if not icon.exists() or icon.read_bytes() != src.read_bytes():  # refresh after an icon change
             icon.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(paths.ASSETS_DIR / "icon.png", icon)
+            shutil.copyfile(src, icon)
         text = ("[Desktop Entry]\nType=Application\nName=anidash\nGenericName=Anime episode automation\n"
                 "Comment=Follow your AniList list: new episodes download, get named and synced\n"
                 f"Exec={shlex.join(launch_command())}\nIcon={APP}\nTerminal=false\n"

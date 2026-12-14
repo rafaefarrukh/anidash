@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><!-- source for icon.png, tray.png, icon.ico (see packaging/render_icons.js) -->
+<rect x="2" y="2" width="60" height="60" rx="14" fill="#3a2a4a"/>
+<path fill-rule="evenodd" fill="#8d6bb0" d="M29 13H39A19 19 0 0 1 39 51H29Z M38 23V41A9 9 0 0 0 38 23Z"/>
+<path fill-rule="evenodd" fill="#fff" stroke="#3a2a4a" stroke-width="3" stroke-linejoin="round" paint-order="stroke" d="M5.5 51L16.5 13H28.5L39.5 51H29.5L27.7 44H17.3L15.5 51Z M19.6 36H25.4L22.5 25Z"/>
+</svg>
