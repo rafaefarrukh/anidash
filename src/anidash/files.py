@@ -20,10 +20,16 @@ from . import db, storage
 
 log = logging.getLogger("anidash")
 INCOMING, TRASH = ".anidash-incoming", ".anidash-trash"
+MAX_NAME = 90 if sys.platform == "win32" else 150  # the title is in the path twice, and Windows stops at 260 characters
+MAX_NAME_BYTES = 200  # file systems count bytes (255): room for " - 001.mkv" and a clash suffix after a Japanese title
 
 
 class PathError(Exception):
     pass
+
+
+class Unavailable(Exception):
+    """An earlier library folder isn't there (drive unplugged): nothing can be said about its files."""
 
 
 class Locked(Exception):
@@ -44,14 +50,21 @@ def library_root() -> Path:
     return Path(str(db.setting("library_path"))).expanduser().resolve()
 
 
-def sanitize(name: str) -> str:
+def library_roots() -> list[Path]:
+    """The library, then the folders it was in before: episodes stay where they were downloaded, and still
+    play and expire there."""
+    return [library_root(), *(Path(p) for p in db.setting("library_past") or [])]
+
+
+def sanitize(name: str, room: int = 0) -> str:
+    """`room`: characters to leave free for something the caller appends."""
     name = re.sub(r"\s*:\s+", " - ", name or "")  # "Title: Subtitle" -> "Title - Subtitle", "Re:Zero" -> "ReZero"
     for bad, good in _SUBST.items():
         name = name.replace(bad, good)
     name = re.sub(r"[/\\\x00-\x1f\x7f]", "", name)
     name = re.sub(r"\.{2,}", ".", name)
     name = re.sub(r"\s{2,}", " ", name).strip().lstrip(". ").rstrip(". ")
-    name = name[:150].rstrip(". ")
+    name = name[:MAX_NAME - room].encode()[:MAX_NAME_BYTES - room].decode(errors="ignore").rstrip(". ")
     if name.split(".")[0].upper() in _RESERVED:
         name = "_" + name
     return name or "Untitled"
@@ -61,13 +74,39 @@ def _norm(p: Path) -> str:
     return os.path.normcase(str(p))
 
 
-def confine(path: Path) -> Path:
-    root = library_root()
-    real = Path(path).expanduser().resolve()
+def _within(real: Path, root: Path) -> bool:
     r, p = _norm(root), _norm(real)
-    if p != r and not p.startswith(r.rstrip(os.sep) + os.sep):
-        raise PathError(f"refusing path outside library: {real}")
+    return p == r or p.startswith(r.rstrip(os.sep) + os.sep)
+
+
+def confine(path: Path) -> Path:
+    real = Path(path).expanduser().resolve()
+    root_of(real)
     return real
+
+
+def root_of(real: Path) -> Path:
+    """The library folder (current or earlier) that holds this resolved path."""
+    for root in library_roots():
+        if _within(real, root):
+            return root
+    raise PathError(f"refusing path outside library: {real}")
+
+
+def locate(path) -> Path | None:
+    """Where an episode's file is now: at its recorded path, or at the same place in the current library if the
+    folder was moved there by hand. None if it is in neither. Raises Unavailable if its drive isn't there."""
+    p = confine(Path(path))
+    if p.exists():
+        return p
+    old, now = root_of(p), library_root()
+    if old != now:
+        moved = now / p.relative_to(old)
+        if moved.exists():
+            return moved
+        if not old.exists():
+            raise Unavailable(f"{old} is not available")
+    return None
 
 
 def show_dir(display_title: str) -> Path:
@@ -84,7 +123,9 @@ def trash(path: Path) -> bool:
     p = confine(path)
     if not p.exists():
         return False
-    root = library_root()
+    root = root_of(p)
+    if p == root:
+        raise PathError(f"refusing to trash the library itself: {p}")
     if storage.classify(root)["has_os_trash"]:
         try:
             send2trash(str(p))
@@ -140,6 +181,8 @@ def move(src: Path, dst: Path) -> Path:
     """Atomic rename within the library (staging is on the same volume). An existing target goes to the
     trash first, never overwritten. Raises Locked if either file is in use."""
     src, dst = confine(src), confine(dst)
+    if not src.exists():  # before the target is touched: a replayed or late move must not trash the good file
+        raise FileNotFoundError(f"{src} is gone")
     if dst.exists() and dst != src:
         trash(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)

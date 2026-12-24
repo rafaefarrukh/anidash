@@ -16,7 +16,7 @@ def test_get_follows_the_setting_and_closes_the_old_engine(home, monkeypatch):
     class Fake(SimpleNamespace):
         def close(self):
             closed.append(self.name)
-    monkeypatch.setattr(engine, "LibtorrentEngine", lambda: Fake(name="builtin"))
+    monkeypatch.setattr(engine, "LibtorrentEngine", lambda held: Fake(name="builtin"))
     monkeypatch.setattr(engine, "QbitEngine", lambda: Fake(name="qbittorrent"))
     monkeypatch.setattr(engine, "_current", None)
     assert REAL_GET().name == "builtin"  # default for new installs

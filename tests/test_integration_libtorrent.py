@@ -156,3 +156,59 @@ def test_vpn_down_at_start_never_listens_outside(home, tmp_path, monkeypatch):
         assert eng.session.get_settings()["listen_interfaces"].startswith("127.0.0.1:")
     finally:
         eng.close()
+
+
+def connect(eng, seeder):
+    eng._handle(seeder["hash"]).connect_peer(("127.0.0.1", seeder["port"]))
+
+
+def test_a_missing_library_holds_everything_until_it_is_back(home, tmp_path, seeder):
+    """Started with the library's drive unplugged: libtorrent must not write into the empty mount point."""
+    eng = make_engine(tmp_path)
+    eng.add(seeder["hash"], seeder["name"], str(tmp_path / "dl"), 1)
+    connect(eng, seeder)
+    wait(lambda: eng.torrents() and eng.torrents()[0].files, msg="no metadata from the seeder")
+    eng.close()
+    eng = engine.LibtorrentEngine(resume_dir=tmp_path / "resume", interface="", port=free_port(), held=True,
+                                  overrides={**OFFLINE, "listen_interfaces": "127.0.0.1:0"})
+    try:
+        assert eng.session.is_paused() and eng.torrents() == []
+        eng.hold(False)
+        assert not eng.session.is_paused() and [t.hash for t in eng.torrents()] == [seeder["hash"]]
+        eng.hold(True)
+        assert eng.session.is_paused()
+    finally:
+        eng.close()
+
+
+def test_pieces_written_beside_a_vanished_drive_are_fetched_again(home, tmp_path, seeder):
+    eng = make_engine(tmp_path)
+    try:
+        eng.add(seeder["hash"], seeder["name"], str(tmp_path / "dl"), 1)
+        connect(eng, seeder)
+        wait(lambda: eng.torrents()[0].progress >= 1 and seeder["hash"] not in eng._flushing, msg="download never finished")
+        eng.hold(True)
+        f = tmp_path / "dl" / seeder["name"]
+        good = f.read_bytes()
+        f.write_bytes(b"\0" * 300_000 + good[300_000:])  # what the real drive has: the first pieces went elsewhere
+        eng.hold(False)
+        wait(lambda: eng.torrents()[0].progress < 1, msg="the file was trusted unchecked")
+        connect(eng, seeder)
+        wait(lambda: f.read_bytes() == good, msg="the pieces were not fetched again")
+    finally:
+        eng.close()
+
+
+def test_finished_is_recorded_only_once_it_is_on_disk(home, tmp_path, monkeypatch, seeder):
+    """Killed between "all pieces verified" and the disk write, the next start would trust a file with holes."""
+    eng = make_engine(tmp_path)
+    saved = []
+    save = engine.LibtorrentEngine._save
+    monkeypatch.setattr(eng, "_save", lambda h, flags=0: (saved.append(("finished" if h.status().is_finished else "partial", set(eng._flushing))), save(eng, h, flags)))
+    try:
+        eng.add(seeder["hash"], seeder["name"], str(tmp_path / "dl"), 1)
+        connect(eng, seeder)
+        wait(lambda: any(kind == "finished" for kind, _ in saved), msg="never saved as finished")
+        assert all(not flushing for kind, flushing in saved if kind == "finished")
+    finally:
+        eng.close()

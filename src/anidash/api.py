@@ -46,7 +46,8 @@ TOKEN = ""
 PORT = 0
 ALLOWED_ORIGINS: set[str] = set()
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
-_account_cache: dict = {}
+_account_cache: dict = {}  # user, score_format, next: when to ask AniList again
+_account_lock = threading.Lock()
 STATE = {"v1_conflict": False, "no_webview": False}  # no_webview: the window process fell back to the browser
 
 
@@ -68,12 +69,20 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
+@app.exception_handler(vault.Locked)
+async def wallet_locked(request: Request, e: vault.Locked):
+    return JSONResponse({"detail": str(e)}, 503)
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     if request.headers.get("host", "").rsplit(":", 1)[0] not in ALLOWED_HOSTS:  # DNS-rebinding guard
         return JSONResponse({"detail": "bad host"}, 403)
+    # other websites can't read answers, but a GET they trigger still runs (AniList requests, a look at any path)
+    if request.url.path.startswith("/api/") and request.headers.get("sec-fetch-site", "none") not in ("same-origin", "none"):
+        return JSONResponse({"detail": "cross-site request"}, 403)
     if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
-        if not TOKEN or not hmac.compare_digest(request.headers.get("x-anidash-token", ""), TOKEN):
+        if not TOKEN or not hmac.compare_digest(request.headers.get("x-anidash-token", "").encode(), TOKEN.encode()):
             return JSONResponse({"detail": "missing or bad token"}, 403)
         origin = request.headers.get("origin")
         if origin and origin not in ALLOWED_ORIGINS:
@@ -81,6 +90,7 @@ async def guard(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"  # no other page may put the dashboard's buttons under its own
     return resp
 
 
@@ -104,7 +114,7 @@ def health():
     return {"app": APP, "version": __version__, "setup_done": bool(db.setting("setup_done")),
             "v1_conflict": STATE["v1_conflict"], "paused": scheduler.paused.is_set(),
             "no_webview": STATE["no_webview"] and not db.setting("webview_notice_dismissed"),
-            "library_problem": jobs.LIBRARY["problem"], "update": updates.available()}
+            "library_problem": jobs.LIBRARY["problem"], "library_moved": jobs.LIBRARY["moved"], "update": updates.available()}
 
 
 @app.post("/api/ui/show")
@@ -144,17 +154,36 @@ def app_pause(body: dict):
 
 
 # -- tracked shows ----------------------------------------------------------
-def anime_view(a, now) -> dict:
+_torrents_at = (0.0, {})  # (good until, snapshot)
+_torrents_lock = threading.Lock()
+
+
+def _torrents() -> dict:
+    """The engine's torrents by hash, shared by the panels that refresh together. An engine that doesn't answer (a
+    hung qBittorrent takes a minute to time out) is left alone for a minute, so the dashboard keeps updating."""
+    global _torrents_at
+    with _torrents_lock:
+        if time.monotonic() < _torrents_at[0]:
+            return _torrents_at[1]
+        try:
+            _torrents_at = (time.monotonic() + 1, {t.hash: t for t in engine.get().torrents()})
+        except Exception as e:
+            log.warning("download engine not answering: %s", e)
+            _torrents_at = (time.monotonic() + 60, {})
+        return _torrents_at[1]
+
+
+def _forget_torrents() -> None:
+    """The engine or its login changed: ask it again now."""
+    global _torrents_at
+    _torrents_at = (0.0, {})
+
+
+def anime_view(a, now, prefs, eps, torrents) -> dict:
     mid = a["anilist_id"]
-    prefs = [{"group": p["grp"], "res": p["resolution"]} for p in db.q("SELECT * FROM preference WHERE anilist_id=? ORDER BY rank", mid)]
-    eps = db.q("SELECT * FROM episode WHERE anilist_id=? ORDER BY number", mid)
     aired = [e for e in eps if e["airs_at"] and e["airs_at"] <= now]
     nxt = next((e for e in eps if e["airs_at"] and e["airs_at"] > now), None)
     ref = nxt["airs_at"] if nxt else (aired[-1]["airs_at"] if aired else None)
-    torrents = {}
-    if any(e["state"] in ("downloading", "queued") for e in eps):
-        with suppress(Exception):
-            torrents = {t.hash: t for t in engine.get().torrents()}
     visible = []
     for e in eps:
         if e["state"] in ("deleted", "skipped") or not (e["airs_at"] and e["airs_at"] <= now or e["state"] != "scheduled"):
@@ -164,18 +193,32 @@ def anime_view(a, now) -> dict:
                         "file_path": e["file_path"], "size_bytes": e["size_bytes"], "downloaded_at": ms(e["downloaded_at"]),
                         "delete_after": ms(e["delete_after"]), "progress": t.progress if t else 0, "qbit_state": t.state if t else None})
     return {"id": mid, "en": a["title_en"] or a["title_romaji"], "romaji": a["title_romaji"], "desc": a["description"],
-            "airs_at": ms(ref), "total": a["total_episodes"], "aired": len(aired), "skip_through": a["skip_through"],
+            # the number, not a count: a long-running show's watched episodes have no rows
+            "airs_at": ms(ref), "total": a["total_episodes"], "aired": max((e["number"] for e in aired), default=0), "skip_through": a["skip_through"],
             "progress": a["progress"],
             "next_ep": nxt["number"] if nxt else None, "next_at": ms(nxt["airs_at"]) if nxt else None,
             "alias": a["search_alias"], "display": a["display_title"], "offset": a["episode_offset"],
-            "trusted": bool(a["trusted_only"]), "prefs": prefs, "url": a["site_url"] or f"https://anilist.co/anime/{mid}",
+            "trusted": bool(a["trusted_only"]), "prefs": [{"group": p["grp"], "res": p["resolution"]} for p in prefs],
+            "url": a["site_url"] or f"https://anilist.co/anime/{mid}",
             "probe": json.loads(a["probe_json"]) if a["probe_json"] else None, "episodes": visible}
+
+
+def _by_show(rows) -> dict[int, list]:
+    out: dict[int, list] = {}
+    for r in rows:
+        out.setdefault(r["anilist_id"], []).append(r)
+    return out
 
 
 @app.get("/api/anime")
 def list_anime():
     now = time.time()
-    return [anime_view(a, now) for a in db.q("SELECT * FROM anime WHERE active=1 ORDER BY title_en COLLATE NOCASE")]
+    prefs = _by_show(db.q("SELECT * FROM preference ORDER BY anilist_id, rank"))
+    rows = db.q("SELECT * FROM episode ORDER BY anilist_id, number")
+    torrents = _torrents() if any(e["state"] in ("downloading", "queued") for e in rows) else {}
+    eps = _by_show(rows)
+    return [anime_view(a, now, prefs.get(a["anilist_id"], []), eps.get(a["anilist_id"], []), torrents)
+            for a in db.q("SELECT * FROM anime WHERE active=1 ORDER BY title_en COLLATE NOCASE")]
 
 
 @app.post("/api/anime/{mid}")
@@ -212,6 +255,12 @@ def patch_anime(mid: int, body: AnimePatch):
         raise HTTPException(422, "resolution must be 480, 720 or 1080")
     display = files.sanitize(body.display)
     files.show_dir(display)  # validates confinement
+    now = db.one("SELECT display_title FROM anime WHERE anilist_id=?", mid)["display_title"]
+    other = shows.title_taken(display, mid) if display.casefold() != now.casefold() else None
+    if other:
+        raise HTTPException(409, f"{other} already uses the folder name “{display}”; two shows in one folder would overwrite each other")
+    if not body.alias.strip():
+        raise HTTPException(422, "The search alias can't be empty")
     with db.tx() as c:
         c.execute("UPDATE anime SET search_alias=?, display_title=?, episode_offset=?, trusted_only=? WHERE anilist_id=?",
                   (body.alias.strip(), display, body.offset, int(body.trusted), mid))
@@ -256,31 +305,25 @@ def remove(mid: int, body: Removal):
         raise HTTPException(404)
     if body.status not in ("COMPLETED", "DROPPED", "PAUSED", "PLANNING"):
         raise HTTPException(422, "bad status")
-    try:  # AniList first; if it fails nothing is deleted
-        anilist.save_entry(mid, status=body.status, score=body.score)
+    has_files = db.one("SELECT 1 FROM episode WHERE anilist_id=? AND file_path IS NOT NULL", mid)
+    problem = jobs.check_library() if has_files else None
+    if problem:  # its files can't be trashed now, and nothing would remember them afterwards
+        raise HTTPException(409, f"{problem} Its episodes can only be removed when the folder is there.")
+    try:  # AniList first; if it fails nothing is deleted. Someone is waiting: no minutes of retries
+        anilist.save_entry(mid, status=body.status, score=body.score, patient=False)
     except (anilist.AniListError, anilist.AuthError) as e:
         raise HTTPException(502, str(e))
-    hashes = [r["infohash"] for r in db.q("SELECT infohash FROM episode WHERE anilist_id=? AND infohash IS NOT NULL", mid)]
-    try:
-        engine.get().remove(hashes)
-    except Exception as e:
-        db.event("warn", f"Could not remove torrents for {a['title_en']}: {e}", mid)
-    folder = files.show_dir(a["display_title"])
-    if folder != files.library_root():
-        try:
-            if folder.exists():
-                jobs.file_op("trash", folder, mid=mid)  # waits if a player has an episode open
-        except OSError as e:
-            db.event("warn", f"Could not move {folder} to the Trash: {e}", mid)
-    db.x("DELETE FROM anime WHERE anilist_id=?", mid)
-    db.event("info", f"Removed {a['title_en'] or a['title_romaji']} · AniList → {body.status.title()}, files moved to Trash")
+    kept = jobs.remove_show(mid)
+    where = f"some files could not be moved to the Trash and are still in {', '.join(kept)}" if kept else "files moved to Trash"
+    db.event("warn" if kept else "info", f"Removed {a['title_en'] or a['title_romaji']} · AniList → {body.status.title()}, {where}")
     forget_list()
-    return {"ok": True}
+    return {"ok": True, "kept": kept}
 
 
 @app.post("/api/anime/{mid}/episodes/{n}/retry")
 def retry(mid: int, n: int):
-    jobs.retry_episode(mid, n)
+    if not jobs.retry_episode(mid, n):
+        raise HTTPException(409, "This episode isn't waiting for a release any more")
     scheduler.run_now("poll_releases")
     return {"ok": True}
 
@@ -290,7 +333,7 @@ def cancel(mid: int, n: int):
     try:
         ok = jobs.cancel_episode(mid, n)
     except Exception as e:
-        raise HTTPException(502, f"qBittorrent: {type(e).__name__}: {e}")
+        raise HTTPException(502, f"Download engine: {type(e).__name__}: {e}")
     if not ok:
         raise HTTPException(409, "Episode is not queued or downloading")
     scheduler.run_now("poll_releases")
@@ -300,27 +343,49 @@ def cancel(mid: int, n: int):
 # -- Discover / My list ----------------------------------------------------
 CACHE_TTL = 600
 LIST_TTL = 3600  # My list changes only through AniList: Track/remove/Refresh drop it, and it is prefetched at start
-_cache: dict[tuple, tuple[float, object]] = {}
+_cache: dict[tuple, tuple[float, object]] = {}  # key -> (good until, answer)
+_cache_lock = threading.Lock()
+_flights: dict[tuple, threading.Lock] = {}  # one request per question, however many panels ask it at once
+_cache_gen = 0  # bumped by forget_list: an answer asked for before that is not kept
 MEDIA_FORMATS = ("TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC")
 MEDIA_STATUSES = ("RELEASING", "FINISHED", "NOT_YET_RELEASED", "CANCELLED", "HIATUS")
 
 
 def _cached(key: tuple, fn, ttl: int = CACHE_TTL):
     """AniList is rate-limited (shared with the background jobs): the same query within `ttl` is answered locally."""
-    now = time.time()
-    if key not in _cache or now - _cache[key][0] > ttl:
+    def hit():
+        c = _cache.get(key)
+        return c if c and c[0] > time.time() else None
+    with _cache_lock:
+        if c := hit():
+            return c[1]
+        flight = _flights.setdefault(key, threading.Lock())
+    with flight:
+        with _cache_lock:
+            if c := hit():  # someone else just asked
+                return c[1]
+            gen = _cache_gen
         try:
-            _cache[key] = (now, fn())
+            answer = fn()
         except anilist.AuthError as e:
             raise HTTPException(401, str(e))
         except anilist.AniListError as e:
             log.warning("%s: %s", key[0], e)
             raise HTTPException(502, str(e))
-    return _cache[key][1]
+        finally:
+            with _cache_lock:
+                _flights.pop(key, None)
+        with _cache_lock:
+            if gen == _cache_gen:
+                now = time.time()
+                for k in [k for k, c in _cache.items() if c[0] <= now]:
+                    del _cache[k]
+                _cache[key] = (now + ttl, answer)
+        return answer
 
 
 def _my_entries() -> list[dict]:
-    uid = _cached(("viewer",), lambda: anilist.viewer()["id"], ttl=86400)
+    uid = _cached(("viewer",), lambda: anilist.viewer(patient=False)["id"], ttl=86400)
     return _cached(("mylist", uid), lambda: anilist.full_list(uid), ttl=LIST_TTL)
 
 
@@ -331,9 +396,13 @@ def prefetch_mylist() -> None:
             _my_entries()
 
 
-def forget_list() -> None:
-    for k in [k for k in _cache if k[0] == "mylist"]:
-        del _cache[k]
+def forget_list(everything: bool = False) -> None:
+    """My list changed. `everything`: another account logged in, so no answer holds."""
+    global _cache_gen
+    with _cache_lock:
+        _cache_gen += 1
+        for k in [k for k in _cache if everything or k[0] == "mylist"]:
+            del _cache[k]
 
 
 def _date(d: dict | None) -> str | None:
@@ -392,8 +461,11 @@ def play(mid: int, n: int):
     e = db.one("SELECT file_path FROM episode WHERE anilist_id=? AND number=? AND state='done'", mid, n)
     if not e or not e["file_path"]:
         raise HTTPException(404, "episode not on disk")
-    path = files.confine(Path(e["file_path"]))
-    if not path.exists() or not files.is_video(path.name):
+    try:
+        path = files.locate(e["file_path"])
+    except (files.PathError, files.Unavailable) as err:
+        raise HTTPException(409, str(err))
+    if not path or not files.is_video(path.name):
         raise HTTPException(404, "file missing")
     try:
         used = player.play(path)
@@ -464,7 +536,7 @@ def update_install():
     except (httpx.HTTPError, ValueError, OSError) as e:
         raise HTTPException(502, f"Update failed, nothing was installed: {e}")
     db.event("info", f"Updating to {info['version']} ({setup.name} verified against SHA256SUMS.txt); anidash restarts by itself")
-    _bg(ui.request_quit)  # the installer waits for us to exit, then starts the new version
+    # not quitting here: the installer stops us itself, and starts again only what it found running
     return {"ok": True}
 
 
@@ -500,11 +572,7 @@ def downloads():
                                JOIN anime a USING(anilist_id) WHERE e.infohash IS NOT NULL AND (e.state IN ('queued','downloading') OR e.replacing=1)""")}
     out = [{"name": Path(o["src"]).name, "progress": 1.0, "speed": "waiting: file in use", "eta": "—"}
            for o in db.q("SELECT src FROM pending_op ORDER BY id")]
-    try:
-        ts = engine.get().torrents()
-    except Exception:
-        return out
-    for t in ts:
+    for t in _torrents().values():
         if t.progress >= 1:
             continue
         eta = t.eta
@@ -532,9 +600,10 @@ def run_job(name: str):
 
 @app.get("/api/events")
 def events(level: str | None = None, limit: int = 200):
-    rows = db.q("SELECT * FROM event WHERE (? IS NULL OR level=?) ORDER BY ts DESC LIMIT ?", level, level, min(limit, 1000))
+    rows = db.q("""SELECT v.*, e.state FROM event v LEFT JOIN episode e ON e.anilist_id=v.anilist_id AND e.number=v.episode
+                   WHERE (? IS NULL OR v.level=?) ORDER BY v.ts DESC LIMIT ?""", level, level, max(0, min(limit, 1000)))
     return [{"ts": ms(r["ts"]), "level": r["level"], "anilist_id": r["anilist_id"], "episode": r["episode"],
-             "message": r["message"], "action": "retry" if r["level"] == "error" and r["episode"] else None} for r in rows]
+             "message": r["message"], "action": "retry" if r["level"] == "error" and r["state"] in ("failed", "searching") else None} for r in rows]
 
 
 # -- settings & account -----------------------------------------------------
@@ -561,11 +630,10 @@ def get_settings():
 
 @app.patch("/api/settings")
 def patch_settings(body: dict):
+    """Everything is checked before anything is changed. `library_confirm`: "yes, this is my library folder" when it
+    is on other storage than before; just sending the same path again never means that."""
     clean = {}
     for k, v in body.items():
-        if k == "autostart":
-            autostart.set_enabled(_bool(v))
-            continue
         if k not in EDITABLE:
             continue
         try:
@@ -590,7 +658,12 @@ def patch_settings(body: dict):
     if "anilist_client_id" in clean and clean["anilist_client_id"] and not clean["anilist_client_id"].isdigit():
         raise HTTPException(422, "AniList client ID is a number")
     if "library_path" in clean:
-        p = Path(clean["library_path"]).expanduser()
+        p = Path(clean["library_path"].strip() or paths.default_library()).expanduser()
+        if not p.is_absolute():
+            raise HTTPException(422, "The library folder must be a full path")
+        if p.resolve() == files.library_root() and not body.get("library_confirm"):
+            del clean["library_path"]  # not a change: an unplugged drive must not be replaced by a new empty folder
+    if "library_path" in clean:
         info = storage.classify(p)
         if info["kind"] == "cloud" and clean.get("library_ack", db.setting("library_ack")) != str(p):
             raise HTTPException(422, f"Library folder is synced by {info['cloud_provider'] or 'a cloud client'}: every episode "
@@ -601,8 +674,27 @@ def patch_settings(body: dict):
             raise HTTPException(422, f"Library folder: {e}")
         clean["library_path"] = str(p)
         clean["library_fp"] = storage.fingerprint(storage.classify(p))  # "the same place" from now on
-        jobs.LIBRARY.update(problem=None, cleaned=False)
+        now, new = files.library_root(), p.resolve()
+        if new != now:
+            jobs.drop_downloads("the library folder changed")
+            past = [str(now), *(db.setting("library_past") or [])] if db.one("SELECT 1 FROM episode WHERE file_path IS NOT NULL") else db.setting("library_past") or []
+            clean["library_past"] = [x for x in dict.fromkeys(past) if x != str(new)]
+    if clean.get("engine", db.setting("engine")) != db.setting("engine"):
+        jobs.drop_downloads("the download engine changed")
+        jobs.LIBRARY["cleaned"] = False
+    if "retention_days" in clean and clean["retention_days"] != db.setting("retention_days"):
+        # existing episodes too, but never sooner than a day from now
+        db.x("UPDATE episode SET delete_after=MAX(downloaded_at + ?, MIN(delete_after, ?)) WHERE state='done' AND downloaded_at IS NOT NULL",
+             clean["retention_days"] * 86400, time.time() + 86400)
+    if "nyaa_base" in clean and clean["nyaa_base"] != db.setting("nyaa_base"):
+        nyaa.reset_backoff()
     db.set_settings(clean)
+    _forget_torrents()
+    if "autostart" in body:
+        autostart.set_enabled(_bool(body["autostart"]))
+    if "library_path" in clean:
+        jobs.LIBRARY.update(problem=None, moved=False, cleaned=False)
+        engine.hold(False)
     if "poll_minutes" in clean:
         scheduler.set_poll_minutes(clean["poll_minutes"])
     if {"qbit_url", "qbit_username"} & clean.keys():
@@ -641,6 +733,7 @@ def test_qbit(body: QbitLogin):
         vault.set("qbit_password", body.password)
     db.set_settings({"qbit_url": url, "qbit_username": user})
     qbit.reset()
+    _forget_torrents()
     return {"version": v}
 
 
@@ -657,20 +750,29 @@ def storage_info(path: str | None = None):
 def account():
     root = files.library_root()
     used = db.one("SELECT COALESCE(SUM(size_bytes),0) n FROM episode WHERE state='done'")["n"]
+    try:
+        free = shutil.disk_usage(storage.existing(root)).free
+    except OSError:  # a network folder that just went away
+        free = None
     out = {"client_id": anilist.client_id(), "public_client": bool(anilist.PUBLIC_CLIENT_ID), "disk_used": used,
-           "disk_free": shutil.disk_usage(storage.existing(root)).free, "user": None, "score_format": "POINT_100",
+           "disk_free": free, "user": None, "score_format": "POINT_100",
            "token_expires": None, "secrets": vault.backend_name(), "secrets_in_file": vault.using_file(),
            "version": __version__, "data_dir": str(paths.DATA_DIR), "log_dir": str(paths.LOG_DIR)}
     exp = float(db.setting("token_expires") or 0) or (float(db.setting("token_issued") or 0) + 365 * 86400)
     if exp > 365 * 86400:
         out["token_expires"] = ms(exp)
     if vault.get("anilist_token"):
-        if not _account_cache or time.time() - _account_cache.get("t", 0) > 3600:
+        # asked by one request at a time, and after a failure not for a minute: the setup page asks every 3 s, and
+        # requests waiting on a failing AniList would use up the server's threads
+        if time.time() > _account_cache.get("next", 0) and _account_lock.acquire(blocking=False):
             try:
-                v = anilist.viewer()
-                _account_cache.update(t=time.time(), user=v["name"], score_format=v["mediaListOptions"]["scoreFormat"])
-            except Exception:
-                pass
+                v = anilist.viewer(patient=False)
+                _account_cache.update(next=time.time() + 3600, user=v["name"], score_format=v["mediaListOptions"]["scoreFormat"])
+            except Exception as e:
+                log.warning("AniList account: %s", e)
+                _account_cache["next"] = time.time() + 60
+            finally:
+                _account_lock.release()
         out.update({k: _account_cache[k] for k in ("user", "score_format") if k in _account_cache})
     return out
 
@@ -683,14 +785,15 @@ class TokenIn(BaseModel):
 @app.post("/api/account/token")
 def set_token(body: TokenIn):
     try:
-        v = anilist.viewer(token=body.token)
+        v = anilist.viewer(token=body.token, patient=False)
     except (anilist.AniListError, anilist.AuthError) as e:
         raise HTTPException(400, f"AniList rejected the token: {e}")
     vault.set("anilist_token", body.token)
     now = time.time()
     db.set_settings({"token_issued": now, "token_expires": now + (body.expires_in or 365 * 86400)})
-    _account_cache.clear()
-    _cache.clear()  # Discover/My list answers belong to the old account
+    with _account_lock:
+        _account_cache.clear()
+    forget_list(everything=True)
     db.event("info", f"AniList connected as @{v['name']}")
     return {"user": v["name"]}
 
@@ -741,12 +844,20 @@ def setup_qbit_auto(body: AutoQbit):
         raise HTTPException(409, "qBittorrent is running. Quit it completely (also from the tray), then try again.")
     port = int(qbit_setup.read_section(Path(inst.config), "Preferences").get("WebUI\\Port", "8080") or 8080)
     user, pw = "anidash", secrets.token_urlsafe(24)
+    port = qbit_setup.free_port(port)
+    old_pw = vault.get("qbit_password")
+    vault.set("qbit_password", pw)  # first: a login that can't be stored must not replace the one in qBittorrent
     try:
         res = qbit_setup.configure(inst, user, pw, port)
-    except OSError as e:
+    except (OSError, RuntimeError) as e:
+        if old_pw:
+            vault.set("qbit_password", old_pw)
         raise HTTPException(500, f"Could not write {inst.config}: {e}")
-    vault.set("qbit_password", pw)
+    if db.setting("engine") != "qbittorrent":
+        jobs.drop_downloads("the download engine changed")
+        jobs.LIBRARY["cleaned"] = False
     db.set_settings({"qbit_url": res["url"], "qbit_username": user, "engine": "qbittorrent"})
+    _forget_torrents()
     qbit.reset()
     started = qbit_setup.start(inst)
     version, err = None, None
@@ -771,7 +882,11 @@ class EngineIn(BaseModel):
 def setup_engine(body: EngineIn):
     if body.engine not in engine.ENGINES:
         raise HTTPException(422, "unknown engine")
+    if body.engine != db.setting("engine"):
+        jobs.drop_downloads("the download engine changed")
+        jobs.LIBRARY["cleaned"] = False
     db.set_settings({"engine": body.engine})
+    _forget_torrents()
     db.event("info", "Downloads: " + ("built-in engine" if body.engine == "builtin" else "your qBittorrent"))
     return engine.get().health()
 

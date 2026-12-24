@@ -5,9 +5,21 @@ import time
 from . import anilist, db, files
 
 
+def title_taken(display: str, mid: int) -> str | None:
+    """The other tracked show that already uses this folder name (two shows in one folder would overwrite each
+    other's episodes). Case doesn't count: it doesn't on Windows."""
+    for r in db.q("SELECT title_en, title_romaji, display_title FROM anime WHERE anilist_id != ?", mid):
+        if files.sanitize(r["display_title"]).casefold() == files.sanitize(display).casefold():
+            return r["title_en"] or r["title_romaji"] or r["display_title"]
+    return None
+
+
 def upsert_media(m: dict, active: bool = True, progress: int = 0) -> None:
     t = m.get("title") or {}
     display = files.sanitize(t.get("english") or t.get("romaji") or str(m["id"]))
+    for extra in (m.get("seasonYear"), m["id"]):
+        if title_taken(display, m["id"]) and extra:
+            display = f"{files.sanitize(t.get('english') or t.get('romaji') or '', room=12)} ({extra})"
     with db.tx() as c:
         c.execute("""INSERT INTO anime(anilist_id, title_en, title_romaji, title_native, description, cover_url, site_url,
                        total_episodes, season, season_year, airing_status, display_title, search_alias, active, added_at,
@@ -25,9 +37,12 @@ def upsert_media(m: dict, active: bool = True, progress: int = 0) -> None:
 
 
 def track(mid: int) -> None:
-    m = anilist.media(mid)
-    progress = (m.get("mediaListEntry") or {}).get("progress") or 0
-    anilist.save_entry(mid, status="CURRENT")  # Track = Watching, immediately
+    """Someone is waiting on this (a button): no minutes of retries, a failure comes back at once."""
+    m = anilist.media(mid, patient=False)
+    entry = m.get("mediaListEntry") or {}
+    progress = entry.get("progress") or 0
+    if entry.get("status") != "REPEATING":  # a rewatch stays a rewatch
+        anilist.save_entry(mid, status="CURRENT", patient=False)  # Track = Watching, immediately
     upsert_media(m, progress=progress)  # episodes up to your AniList progress are never fetched
     title = (m["title"] or {}).get("english") or m["title"]["romaji"]
     db.event("info", f"Tracking {title} · AniList status → Watching", mid)

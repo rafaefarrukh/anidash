@@ -106,3 +106,18 @@ def test_progress_column_starts_from_what_was_pushed(home):
     c.commit()
     db.init()
     assert [r["progress"] for r in db.q("SELECT progress FROM anime ORDER BY anilist_id")] == [2, 5]
+
+
+def test_event_index_and_stall_columns(home):
+    c = db.conn()
+    c.execute("DROP INDEX event_ts")  # back to schema 5
+    c.execute("ALTER TABLE episode DROP COLUMN stalled_min")
+    c.execute("ALTER TABLE episode DROP COLUMN last_progress")
+    c.execute("PRAGMA user_version=5")
+    c.execute("INSERT INTO anime(anilist_id, display_title, search_alias, added_at) VALUES(1,'A','A',0)")
+    c.execute("INSERT INTO episode(anilist_id, number, state) VALUES(1,1,'downloading')")
+    c.commit()
+    db.init()
+    r = db.one("SELECT stalled_min, last_progress FROM episode")
+    assert r["stalled_min"] == 0 and r["last_progress"] is None
+    assert "event_ts" in str([tuple(x) for x in db.q("EXPLAIN QUERY PLAN SELECT * FROM event ORDER BY ts DESC LIMIT 200")])

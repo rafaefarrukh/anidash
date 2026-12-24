@@ -22,6 +22,7 @@ META = {
     "check_updates": ("Check for updates", "Monthly (daily tick)"),
 }
 _stop = threading.Event()
+_active: set[str] = set()  # jobs the scheduler is running now
 paused = threading.Event()  # tray "Pause automation"
 
 
@@ -30,9 +31,18 @@ def _now():
 
 
 def _guarded(fn):
+    name = fn.__name__
+
     def run():
-        if not paused.is_set() or fn.__name__ in jobs.MANUAL:  # "Run now" still works while paused
-            fn()
+        _active.add(name)
+        try:
+            while not paused.is_set() or name in jobs.MANUAL:  # "Run now" still works while paused
+                jobs.RERUN.discard(name)
+                fn()
+                if name not in jobs.RERUN:  # asked for again meanwhile (a Retry during a poll): once more
+                    break
+        finally:
+            _active.discard(name)
     run.__name__ = fn.__name__
     return run
 
@@ -63,29 +73,41 @@ def run_now(name: str) -> None:
     j = sched.get_job(name)
     if not j:
         raise KeyError(name)
+    if name in _active:  # APScheduler would skip it
+        jobs.RERUN.add(name)
+        return
     j.modify(next_run_time=_now())
+
+
+def overdue(hours: float) -> None:
+    for name in ("sync_schedule", "purge"):
+        if time.time() - jobs.last_run(name) > hours * 3600:
+            run_now(name)
 
 
 def catchup() -> None:
     """Fire anything overdue (after suspend or a restart), then poll."""
-    for name in ("sync_schedule", "purge"):
-        if time.time() - jobs.last_run(name) > 23 * 3600:
-            run_now(name)
+    overdue(23)
     run_now("poll_releases")
 
 
 def _watchdog(period: float = 30.0) -> None:
-    last_wall, last_mono = time.time(), time.monotonic()
+    """The wall clock moving much more than the wait means the PC slept. Not compared with the monotonic clock:
+    that one stands still during sleep on Linux but not on Windows. Once an hour, a daily job that failed (AniList
+    was down) or was missed gets another try."""
+    last, checked = time.time(), time.time()
     while not _stop.wait(period):
-        wall, mono = time.time(), time.monotonic()
-        # monotonic stops during suspend on Linux and Windows; the wall clock doesn't
-        if (wall - last_wall) - (mono - last_mono) > 120:
-            log.info("resume detected (%.0f s asleep), catching up", (wall - last_wall) - (mono - last_mono))
-            try:
+        now = time.time()
+        try:
+            if now - last > period + 120:
+                log.info("resume detected (%.0f s asleep), catching up", now - last - period)
                 catchup()
-            except Exception:
-                log.exception("catch-up after resume failed")
-        last_wall, last_mono = wall, mono
+            elif now - checked > 3600 and db.setting("setup_done"):
+                checked = now
+                overdue(25)  # more than a day, so it never runs ahead of the daily schedule
+        except Exception:
+            log.exception("catch-up failed")
+        last = now
 
 
 def set_poll_minutes(m: int) -> None:

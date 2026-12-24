@@ -25,6 +25,8 @@ def build_id() -> str:
 def acquire_lock() -> bool:
     """One instance per user. Held for the life of the process; the OS drops it if we crash."""
     global _lock_fh
+    if _lock_fh is not None:
+        return True
     paths.RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
     fh = open(paths.RUNTIME_DIR / "instance.lock", "a+")  # noqa: SIM115  held open as the lock
     try:
@@ -52,10 +54,12 @@ def write(port: int, token: str) -> None:
 
 
 def read() -> dict | None:
-    try:
-        return json.loads(paths.RUNTIME_FILE.read_text())
-    except (OSError, ValueError):
-        return None
+    for f in (paths.RUNTIME_FILE, paths.OLD_RUNTIME_FILE):
+        try:
+            return json.loads(f.read_text())
+        except (AttributeError, OSError, ValueError):
+            continue
+    return None
 
 
 def clear() -> None:
@@ -86,7 +90,7 @@ def free_port(preferred: int) -> int:
 def probe(port: int, timeout: float = 1.0) -> dict | None:
     """What answers on this port? {'app': 'anidash', 'version': ...} for v2, {'ok': True} for v1, else None."""
     try:
-        r = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=timeout)
+        r = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=timeout, trust_env=False)  # never through a system proxy
         return r.json() if r.status_code == 200 else None
     except (httpx.HTTPError, ValueError):
         return None
@@ -106,4 +110,4 @@ def call(method: str, path: str, info: dict | None = None, **kw):
     if not info:
         raise RuntimeError("anidash is not running")
     return httpx.request(method, f"http://127.0.0.1:{info['port']}{path}",
-                         headers={"X-Anidash-Token": info["token"]}, timeout=kw.pop("timeout", 10), **kw)
+                         headers={"X-Anidash-Token": info["token"]}, timeout=kw.pop("timeout", 10), trust_env=False, **kw)

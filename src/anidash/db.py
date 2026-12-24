@@ -97,11 +97,22 @@ def _m5(c: sqlite3.Connection) -> None:
                  WHERE e.anilist_id=anime.anilist_id AND e.state IN ('done','deleted') AND e.anilist_synced=1), 0))""")
 
 
-MIGRATIONS = [_m1, _m2, _m3, _m4, _m5]
+def _m6(c: sqlite3.Connection) -> None:
+    """The log is read and pruned by time. A download's progress as last seen, and for how many minutes it hasn't
+    moved, so a release nobody seeds can give way to another one."""
+    c.execute("CREATE INDEX IF NOT EXISTS event_ts ON event(ts)")
+    have = {r[1] for r in c.execute("PRAGMA table_info(episode)")}  # tests rewind user_version
+    if "stalled_min" not in have:
+        c.execute("ALTER TABLE episode ADD COLUMN stalled_min INTEGER NOT NULL DEFAULT 0")
+        c.execute("ALTER TABLE episode ADD COLUMN last_progress REAL")
+
+
+MIGRATIONS = [_m1, _m2, _m3, _m4, _m5, _m6]
 
 SETTING_DEFAULTS = {
     "library_path": "",              # filled with paths.default_library() on first read
     "library_fp": None,              # {kind, fs_type} of the library's volume when it was chosen (jobs.check_library)
+    "library_past": [],              # folders the library was in before; their episodes still play and expire (files.library_roots)
     "library_ack": "",               # the cloud-synced library path the user agreed to upload from
     "managed_trash_days": 14,        # .anidash-trash/<date>/ older than this is emptied; 0 = never
     "retention_days": 30,

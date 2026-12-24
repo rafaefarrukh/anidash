@@ -46,6 +46,15 @@ def client() -> qbittorrentapi.Client:
         return _client
 
 
+def login_failed() -> None:
+    """The saved login stopped working (password changed). The client would log in again on every call, and a few of
+    those get this PC banned by qBittorrent."""
+    global _client, _login_failed_at
+    with _lock:
+        _client = None
+        _login_failed_at = time.time()
+
+
 def reset() -> None:
     global _client, _login_failed_at
     with _lock:
@@ -56,9 +65,14 @@ def reset() -> None:
 def add(infohash: str, name: str, save_path: str, anilist_id: int) -> None:
     res = client().torrents_add(
         urls=magnet(infohash, name), save_path=save_path, category=CATEGORY, tags=str(anilist_id),
-        content_layout="NoSubfolder", use_auto_torrent_management=False)
+        content_layout="NoSubfolder", use_auto_torrent_management=False,
+        is_stopped=False)  # also when the user has "do not start automatically" on
     if str(res).strip().lower().startswith("fail"):
-        raise RuntimeError(f"qBittorrent refused the torrent: {res}")
+        have = next((t for t in client().torrents_info() if infohash.lower() in (t.hash.lower(), str(t.get("infohash_v1") or "").lower())), None)
+        if have is None:
+            raise RuntimeError(f"qBittorrent refused the torrent: {res}")
+        if have.category != CATEGORY:
+            raise RuntimeError(f"qBittorrent already has this torrent ({have.name}) outside the {CATEGORY} category; remove it there first")
 
 
 def remove(hashes) -> None:

@@ -3,7 +3,9 @@ Interface: add, torrents, files, rename_file, stop, remove, finalize (data on di
 gone), interfaces, bind_interface, health, close.
 jobs.py and api.py only talk to `get()`. Torrents never seed: jobs removes them once the file is in place."""
 import contextlib
+import functools
 import logging
+import os
 import random
 import sys
 import threading
@@ -48,37 +50,68 @@ def _hashes(hashes) -> list[str]:
 
 
 # -- qBittorrent ---------------------------------------------------------------
+def _login_checked(fn):
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        from . import qbit
+        try:
+            return fn(*a, **kw)
+        except qbit.LOGIN_ERRORS:
+            qbit.login_failed()
+            raise
+    return run
+
+
 class QbitEngine:
     """Today's qBittorrent Web API backend (qbit.py), for people who already run qBittorrent."""
     name = "qbittorrent"
 
+    def __init__(self):
+        self._ids: dict[str, str] | None = None  # v1 infohash -> qBittorrent's own id (differs for v1+v2 hybrids)
+
+    def _id(self, infohash: str) -> str:
+        if self._ids is None:
+            self.torrents()
+        return self._ids.get(infohash.lower(), infohash.lower())
+
+    @_login_checked
     def add(self, infohash: str, name: str, save_path: str, anilist_id: int) -> None:
         from . import qbit
         qbit.add(infohash, name, save_path, anilist_id)
 
+    @_login_checked
     def torrents(self) -> list[Torrent]:
         from . import qbit
-        out = []
+        out, ids = [], {}
         for t in qbit.client().torrents_info(category=qbit.CATEGORY):
             eta = t.eta if 0 <= t.eta < 8640000 else None
-            out.append(Torrent(t.hash.lower(), t.name, t.state, t.progress, t.save_path, t.amount_left, eta, t.dlspeed))
+            h = str(t.get("infohash_v1") or t.hash).lower()
+            ids[h] = t.hash.lower()
+            out.append(Torrent(h, t.name, t.state, t.progress, t.save_path, t.amount_left, eta, t.dlspeed))
+        self._ids = ids
         return out
 
+    @_login_checked
     def files(self, infohash: str) -> list[File]:
         from . import qbit
-        return [File(f.name, f.size) for f in qbit.client().torrents_files(torrent_hash=infohash)]
+        return [File(f.name, f.size) for f in qbit.client().torrents_files(torrent_hash=self._id(infohash))]
 
+    @_login_checked
     def rename_file(self, infohash: str, old: str, new: str) -> None:
         from . import qbit
-        qbit.client().torrents_rename_file(torrent_hash=infohash, old_path=old, new_path=new)
+        qbit.client().torrents_rename_file(torrent_hash=self._id(infohash), old_path=old, new_path=new)
 
+    @_login_checked
     def stop(self, infohash: str) -> None:
         from . import qbit
-        qbit.client().torrents_stop(torrent_hashes=infohash)
+        qbit.client().torrents_stop(torrent_hashes=self._id(infohash))
 
+    @_login_checked
     def remove(self, hashes) -> None:
         from . import qbit
-        qbit.remove(_hashes(hashes))
+        hashes = _hashes(hashes)
+        if hashes:
+            qbit.remove([self._id(h) for h in hashes])
 
     def finalize(self, infohash: str) -> bool:
         self.remove(infohash)  # qBittorrent writes before it reports a piece done
@@ -170,7 +203,7 @@ class LibtorrentEngine:
     SAVE_EVERY = 60
 
     def __init__(self, resume_dir: Path | None = None, interface: str | None = None, port: int | None = None,
-                 overrides: dict | None = None):
+                 overrides: dict | None = None, held: bool = False):
         self.lt = lt = _import_libtorrent()
         self.resume_dir = resume_dir or paths.DATA_DIR / "torrents"
         self.resume_dir.mkdir(parents=True, exist_ok=True)
@@ -183,12 +216,17 @@ class LibtorrentEngine:
         self._pending_saves = 0
         self._last_save = time.monotonic()
         self._waits: dict[tuple[str, str], threading.Event] = {}  # (kind, hash) -> set by the alert loop
+        self._flushing: set[str] = set()  # finished, but not yet confirmed to be on disk
+        self._file_lock = threading.RLock()  # a resume file isn't written back after its torrent was removed
+        self.held = held  # the library isn't there: nothing runs, and saved torrents aren't even checked against it
+        self._restored = False
         # bound to a VPN: start paused on loopback, so nothing leaves before the interface is checked
         self.session = lt.session(self._settings("127.0.0.1" if self.interface else None))
-        if self.interface:
+        if self.interface or held:
             self.session.pause()
         self._apply_binding()
-        self._restore()
+        if not held:
+            self._restore()
         self._thread = threading.Thread(target=self._alert_loop, name="libtorrent", daemon=True)
         self._thread.start()
 
@@ -226,6 +264,27 @@ class LibtorrentEngine:
             if self.blocked:
                 log.info("VPN interface %s is back (%s); resuming downloads", self.interface, ip)
                 self.blocked = None
+            if not self.held:
+                self.session.resume()
+
+    def hold(self, on: bool) -> None:
+        """The library's drive went away (on) or is back: see jobs.check_library."""
+        if on == self.held:
+            return
+        self.held = on
+        if on:
+            self.session.pause()
+            return
+        if self._restored:  # until the hold, pieces may have gone to the folder under the missing mount: hash what is there
+            for h in self.session.get_torrents():
+                with contextlib.suppress(RuntimeError):
+                    h.clear_error()  # those that hit the missing drive stopped
+                    h.set_flags(self.lt.torrent_flags.auto_managed)
+                    h.resume()
+                    h.force_recheck()
+        else:
+            self._restore()
+        if not self.blocked:
             self.session.resume()
 
     # -- resume data
@@ -233,9 +292,13 @@ class LibtorrentEngine:
         return self.resume_dir / f"{h}.fastresume"
 
     def _restore(self) -> None:
+        self._restored = True
+        flags = self.lt.torrent_flags
         for f in sorted(self.resume_dir.glob("*.fastresume")):
             try:
                 p = self.lt.read_resume_data(f.read_bytes())
+                # saved finished = saved stopped; if its file is gone since, it has to run again (else it is stopped again at once)
+                p.flags = (p.flags | flags.auto_managed) & ~(flags.paused | flags.upload_mode)  # upload_mode: a full disk back then
                 self.session.add_torrent(p)
             except Exception as e:  # a corrupt file must not stop the others
                 log.warning("could not restore %s: %s", f.name, e)
@@ -276,7 +339,7 @@ class LibtorrentEngine:
     def _save_all(self) -> None:
         for h in self.session.get_torrents():
             try:  # a torrent removed meanwhile (finalize runs on the jobs thread) has an invalid handle
-                if h.is_valid() and h.need_save_resume_data():
+                if h.is_valid() and h.need_save_resume_data() and str(h.info_hashes().v1) not in self._flushing:
                     self._save(h, self.lt.torrent_handle.only_if_modified)
             except RuntimeError:
                 continue
@@ -286,18 +349,28 @@ class LibtorrentEngine:
         if isinstance(a, lt.save_resume_data_alert):
             self._pending_saves -= 1
             h = str(a.params.info_hashes.v1)
-            if self.session.find_torrent(a.params.info_hashes.v1).is_valid():  # not removed meanwhile
-                self._resume_file(h).write_bytes(lt.write_resume_data_buf(a.params))
+            with self._file_lock:
+                if self.session.find_torrent(a.params.info_hashes.v1).is_valid():  # not removed meanwhile
+                    tmp = self._resume_file(h).with_suffix(".tmp")
+                    tmp.write_bytes(lt.write_resume_data_buf(a.params))
+                    os.replace(tmp, self._resume_file(h))  # whole or not at all, if we are killed now
         elif isinstance(a, lt.save_resume_data_failed_alert):
             self._pending_saves -= 1
         elif isinstance(a, lt.torrent_finished_alert):  # no seeding: stop until jobs renames and removes it
             a.handle.unset_flags(lt.torrent_flags.auto_managed)
             a.handle.pause()
-            self._save(a.handle)
+            # Every piece is verified, but some may still be in the write buffer. Resume data saying "complete" must not
+            # be on disk before they are: killed in between, the next start would trust a file with holes in it.
+            self._flushing.add(str(a.handle.info_hashes().v1))
+            a.handle.flush_cache()
         elif isinstance(a, lt.metadata_received_alert):
             self._save(a.handle)
         elif isinstance(a, lt.cache_flushed_alert):
-            self._signal("flushed", str(a.handle.info_hashes().v1))
+            h = str(a.handle.info_hashes().v1)
+            self._signal("flushed", h)
+            if h in self._flushing:
+                self._flushing.discard(h)
+                self._save(a.handle)
         elif isinstance(a, lt.torrent_removed_alert):
             self._signal("removed", str(a.info_hashes.v1))
         elif isinstance(a, (lt.torrent_error_alert, lt.file_error_alert, lt.file_rename_failed_alert)):
@@ -368,9 +441,14 @@ class LibtorrentEngine:
 
     def remove(self, hashes) -> None:
         for ih in _hashes(hashes):
+            self._drop(ih)
+
+    def _drop(self, ih: str) -> None:
+        with self._file_lock:
             h = self._handle(ih)
             if h:
                 self.session.remove_torrent(h)  # files stay; jobs trashes them itself when needed
+            self._flushing.discard(ih)
             self._resume_file(ih).unlink(missing_ok=True)
 
     def finalize(self, infohash: str, timeout: float = 15) -> bool:
@@ -385,8 +463,7 @@ class LibtorrentEngine:
         if not self._wait_for("flushed", ih, h.flush_cache, timeout):
             log.warning("libtorrent did not confirm writing %s yet", ih)
             return False
-        self._wait_for("removed", ih, lambda: self.session.remove_torrent(h), 5)
-        self._resume_file(ih).unlink(missing_ok=True)
+        self._wait_for("removed", ih, lambda: self._drop(ih), 5)
         return True
 
     def interfaces(self) -> dict:
@@ -398,7 +475,8 @@ class LibtorrentEngine:
         self.interface, self.bound_ip, self.blocked = value, None, None
         if not value:
             self.session.apply_settings(self._settings(None))
-            self.session.resume()
+            if not self.held:
+                self.session.resume()
         self._apply_binding()
 
     def health(self) -> dict:
@@ -408,7 +486,9 @@ class LibtorrentEngine:
     def close(self, timeout: float = 5) -> None:
         """Save resume data for every torrent, then stop the session."""
         for h in self.session.get_torrents():
-            self._save(h)
+            with contextlib.suppress(RuntimeError):  # one bad handle must not leave the session running
+                if str(h.info_hashes().v1) not in self._flushing:
+                    self._save(h)
         deadline = time.monotonic() + timeout
         while self._pending_saves > 0 and time.monotonic() < deadline:
             time.sleep(0.1)
@@ -421,6 +501,18 @@ class LibtorrentEngine:
 # -- selection -------------------------------------------------------------------
 _current = None
 _lock = threading.Lock()
+_held = True  # until jobs.check_library has seen the library
+_closed = False
+
+
+def hold(on: bool) -> None:
+    """Stop (or let go on) the built-in engine while the library folder isn't available: it would write into an empty
+    folder on the system disk. qBittorrent looks after its own files."""
+    global _held
+    with _lock:
+        _held = on
+        if _current is not None and hasattr(_current, "hold"):
+            _current.hold(on)
 
 
 def get():
@@ -428,17 +520,21 @@ def get():
     global _current
     want = db.setting("engine")
     with _lock:
+        if _closed:
+            raise EngineUnavailable("anidash is shutting down")
         if _current is None or _current.name != want:
             if _current is not None:
                 with contextlib.suppress(Exception):
                     _current.close()
-            _current = LibtorrentEngine() if want == "builtin" else QbitEngine()
+            _current = LibtorrentEngine(held=_held) if want == "builtin" else QbitEngine()
         return _current
 
 
 def close() -> None:
-    global _current
+    """At exit. A job still running can't start a new session after this."""
+    global _current, _closed
     with _lock:
+        _closed = True
         if _current is not None:
             with contextlib.suppress(Exception):
                 _current.close()
