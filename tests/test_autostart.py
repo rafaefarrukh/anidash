@@ -12,7 +12,26 @@ def test_desktop_entry_refreshes_a_stale_icon(tmp_path, monkeypatch):
     icon.write_bytes(b"old icon")
     autostart.install_desktop_entry()
     assert icon.read_bytes() == (paths.ASSETS_DIR / "icon.png").read_bytes()
-    assert (tmp_path / "applications/anidash.desktop").exists()
+    entry = tmp_path / "applications/anidash.desktop"
+    shown = [line[5:] for line in entry.read_text().splitlines() if line.startswith("Icon=")]
+    pictures = [str(p) for p in (tmp_path / "icons").glob("anidash-*.png")]
+    assert shown == pictures and len(pictures) == 1
+
+
+def test_a_new_picture_gets_a_new_icon_path(tmp_path, monkeypatch):
+    """KDE caches icons by name and by path: a replaced file would keep its old picture."""
+    monkeypatch.setattr(autostart, "IS_WIN", False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(autostart, "SYSTEM_ENTRY", tmp_path / "none")
+    monkeypatch.setattr(paths, "ASSETS_DIR", tmp_path)
+    seen = []
+    for picture in (b"one", b"two"):
+        (tmp_path / "icon.png").write_bytes(picture)
+        autostart.install_desktop_entry()
+        (icon,) = (tmp_path / "icons").glob("anidash-*.png")
+        assert icon.read_bytes() == picture and f"Icon={icon}\n" in (tmp_path / "applications/anidash.desktop").read_text()
+        seen.append(icon.name)
+    assert seen[0] != seen[1]
 
 
 def test_an_entry_switched_off_by_the_desktop_is_off(tmp_path, monkeypatch):

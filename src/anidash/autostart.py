@@ -1,6 +1,7 @@
 """Start anidash at login: an XDG autostart entry on Linux, the HKCU Run key on Windows.
 Starting at login (instead of a boot-time system service) also means the keyring is unlocked
 by the time anidash asks for secrets."""
+import hashlib
 import os
 import shlex
 import shutil
@@ -148,12 +149,20 @@ def install_desktop_entry() -> None:
         if not icon.exists() or icon.read_bytes() != src.read_bytes():  # refresh after an icon change
             icon.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, icon)
+        # KDE finds no theme icon whose folder is newer than the session, and keeps showing the old picture of one that
+        # changed (across restarts too). A path of its own per picture avoids both.
+        own = data / "icons" / f"{APP}-{hashlib.sha256(src.read_bytes()).hexdigest()[:8]}.png"
+        if not own.exists():
+            shutil.copyfile(src, own)
         text = ("[Desktop Entry]\nType=Application\nName=anidash\nGenericName=Anime episode automation\n"
                 "Comment=Follow your AniList list: new episodes download, get named and synced\n"
-                f"Exec={shlex.join(launch_command())}\nIcon={APP}\nTerminal=false\n"
+                f"Exec={shlex.join(launch_command())}\nIcon={own}\nTerminal=false\n"
                 "Categories=AudioVideo;Video;Network;\nStartupWMClass=anidash\n")
         if not entry.exists() or entry.read_text() != text:
             entry.parent.mkdir(parents=True, exist_ok=True)
             entry.write_text(text)
+        for old in own.parent.glob(f"{APP}-????????.png"):  # only after the entry stopped pointing at it
+            if old != own:
+                old.unlink()
     except OSError:
         pass

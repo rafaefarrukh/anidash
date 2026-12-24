@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import webview
 
-from . import paths, runtime
+from . import APP, paths, runtime
 
 log = logging.getLogger("anidash")
 webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
@@ -120,6 +120,8 @@ def _raise_loop(win, info, gone_after: int = 30):
 
 
 def main():
+    if sys.platform.startswith("linux"):  # GTK and Qt name the window after this; the desktop finds our entry and icon by it
+        sys.argv[0] = APP
     info = None
     for _ in range(40):
         info = runtime.running()
