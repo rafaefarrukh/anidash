@@ -9,6 +9,7 @@ import threading
 import time
 
 import httpx
+import psutil
 
 from . import APP, __version__, paths, runtime
 
@@ -43,10 +44,12 @@ def _v1_active() -> bool:
 def _hand_over(open_window: bool) -> int | None:
     """Another process holds the instance lock. Same code: ask it to show its window and exit (0, or 1 if it never
     answers). Older code (anidash was reinstalled while running): ask it to quit and take over (None = we hold the lock)."""
-    for _ in range(40):
+    for _ in range(80):  # 20 s: one that is just quitting may take up to 17
         live = runtime.running()
         if live:
             break
+        if runtime.acquire_lock():  # it was on its way out
+            return None
         time.sleep(0.25)
     else:
         log.error("another anidash is starting but never came up; see %s", paths.LOG_DIR)
@@ -63,7 +66,7 @@ def _hand_over(open_window: bool) -> int | None:
     with contextlib.suppress(httpx.HTTPError):
         runtime.call("POST", "/api/app/quit", live)
     for _ in range(120):  # it saves torrent resume data before it exits
-        if runtime.acquire_lock():
+        if runtime.acquire_lock() and not psutil.pid_exists(live["pid"]):  # the pid: its lock may be in the old place
             return None
         time.sleep(0.25)
     log.error("the old anidash (pid %s) did not quit; quit it from its tray icon and start anidash again", live.get("pid"))
@@ -73,13 +76,15 @@ def _hand_over(open_window: bool) -> int | None:
 def run(tray: bool = True, open_window: bool = False) -> int:
     paths.ensure()
     setup_logging()
-    if not runtime.acquire_lock():  # second launch: show the running instance's window instead
+    # second launch: show the running instance's window instead (up to 2.1.0rc1 its lock was elsewhere, so ask too)
+    if not runtime.acquire_lock() or runtime.running():
         handed = _hand_over(open_window)
         if handed is not None:
             return handed
     if sys.platform != "win32":
         from . import autostart
         autostart.install_desktop_entry()
+        autostart.refresh()
 
     import uvicorn
 
@@ -94,7 +99,8 @@ def run(tray: bool = True, open_window: bool = False) -> int:
         log.error("anidash v1 is still running (systemd). Automation is paused until it is stopped: "
                   "systemctl --user disable --now anidash.service anidash-kick.timer")
 
-    config = uvicorn.Config(api.app, host="127.0.0.1", port=port, log_level="warning", access_log=False, lifespan="on")
+    config = uvicorn.Config(api.app, host="127.0.0.1", port=port, log_level="warning", access_log=False, lifespan="on",
+                            timeout_graceful_shutdown=2)  # a slow request must not hold up Quit
     server = uvicorn.Server(config)
     t = threading.Thread(target=server.run, name="api", daemon=True)
     t.start()
@@ -126,7 +132,8 @@ def run(tray: bool = True, open_window: bool = False) -> int:
         timer.start()
     ui._on_quit.append(exit_soon)
 
-    for sig in (signal.SIGINT, signal.SIGTERM):
+    hup = getattr(signal, "SIGHUP", None)  # its terminal was closed; ignored under nohup, and stays so
+    for sig in (signal.SIGINT, signal.SIGTERM, *([hup] if hup and signal.getsignal(hup) != signal.SIG_IGN else [])):
         with contextlib.suppress(ValueError, OSError):
             signal.signal(sig, shutdown)
 
@@ -137,6 +144,7 @@ def run(tray: bool = True, open_window: bool = False) -> int:
             while not ui.quit_event.wait(1):
                 pass
     finally:
+        scheduler.stop()
         server.should_exit = True
         t.join(timeout=10)
         engine.close()  # saves resume data
@@ -146,7 +154,11 @@ def run(tray: bool = True, open_window: bool = False) -> int:
 
 
 def _start_engine() -> None:
-    from . import engine
+    from . import engine, jobs
+    try:
+        jobs.check_library()  # torrents only start once their folder is known to be there
+    except Exception:
+        log.exception("library check failed")
     try:
         engine.get()
     except Exception:

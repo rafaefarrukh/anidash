@@ -63,7 +63,9 @@ Filename: "{app}\anidash.exe"; Description: "Open anidash now"; Flags: nowait po
 Filename: "{app}\anidash.exe"; Parameters: "service"; Flags: nowait; Check: RestartAfterSilentUpgrade
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+; only what is ours: the folder may have been chosen by hand and hold other files, even the anime library
+Type: filesandordirs; Name: "{app}\_internal"
+Type: dirifempty; Name: "{app}"
 
 [Code]
 const
@@ -123,7 +125,7 @@ var
   Code: Integer;
 begin
   Exe := ExpandConstant('{app}\anidash.exe');
-  WasRunning := FileExists(Exe) and Exec(Exe, 'quit --wait', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  WasRunning := FileExists(Exe) and Exec(Exe, 'quit --wait', '', SW_HIDE, ewWaitUntilTerminated, Code) and ((Code = 0) or (Code = 2));
   Result := '';
 end;
 

@@ -11,6 +11,10 @@ from . import APP
 
 IS_WIN = sys.platform == "win32"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+
+
+SYSTEM_ENTRY = Path("/usr/share/applications/anidash.desktop")
 
 
 def launch_command(*args: str) -> list[str]:
@@ -33,10 +37,31 @@ def is_enabled() -> bool:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
                 winreg.QueryValueEx(k, APP)
-                return True
         except OSError:
             return False
-    return _desktop_file().exists()
+        try:  # switched off in Task Manager → Startup apps: the first byte is odd
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY) as k:
+                return not winreg.QueryValueEx(k, APP)[0][0] & 1
+        except (OSError, IndexError, TypeError):
+            return True
+    try:  # desktops switch an entry off by editing it
+        lines = {line.strip().replace(" ", "").lower() for line in _desktop_file().read_text(encoding="utf-8").splitlines()}
+    except (OSError, ValueError):
+        return False
+    return not lines & {"hidden=true", "x-gnome-autostart-enabled=false"}
+
+
+def refresh() -> None:
+    """anidash moved (pipx → AUR package): an autostart entry whose program is gone gets this install's."""
+    if IS_WIN or not is_enabled():
+        return
+    try:
+        line = next(x for x in _desktop_file().read_text(encoding="utf-8").splitlines() if x.startswith("Exec="))
+        exe = shlex.split(line[5:])[0]
+    except (OSError, ValueError, StopIteration, IndexError):
+        return
+    if os.path.isabs(exe) and not os.path.exists(exe):
+        enable()
 
 
 def enable() -> None:
@@ -46,6 +71,11 @@ def enable() -> None:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             winreg.SetValueEx(k, APP, 0, winreg.REG_SZ, subprocess.list2cmdline(cmd))
+        try:  # undo Task Manager's off switch, or this would have no effect
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, APP)
+        except OSError:
+            pass
         return
     f = _desktop_file()
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -99,11 +129,19 @@ def install_systemd() -> Path:
 def install_desktop_entry() -> None:
     """pip/pipx installs don't ship a menu entry; add one (and the icon) for the current user.
     Skipped when a package (AUR, distro) already installed one system-wide."""
-    if IS_WIN or getattr(sys, "frozen", False) or Path("/usr/share/applications/anidash.desktop").exists():
+    if IS_WIN or getattr(sys, "frozen", False):
         return
     from . import paths
     data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
     entry = data / "applications" / f"{APP}.desktop"
+    if SYSTEM_ENTRY.exists():
+        try:  # our own entry from an earlier pipx install would still win over the package's
+            text = entry.read_text(encoding="utf-8")
+            if "StartupWMClass=anidash" in text and f"Exec={shlex.join(launch_command())}\n" not in text:
+                entry.unlink()
+        except OSError:
+            pass
+        return
     icon = data / "icons/hicolor/512x512/apps" / f"{APP}.png"
     try:
         src = paths.ASSETS_DIR / "icon.png"

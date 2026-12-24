@@ -112,8 +112,11 @@ def forget() -> int:
     if quit_running(wait=True) == 2:
         print("anidash is still running; quit it first")
         return 2
-    vault.forget_all()
+    gone = vault.forget_all()
     shutil.rmtree(paths.WEBVIEW_DIR, ignore_errors=True)
+    if not gone:
+        print("your system wallet refused to delete the saved logins; unlock it and run this again")
+        return 4
     print("saved logins and window profile deleted")
     lib = None
     if paths.DB_PATH.exists():

@@ -33,6 +33,7 @@ def test_prereleases_only_for_prerelease_users():
     assert updates._pick(rels, "2.0.0")["tag_name"] == "v2.0.1"
     assert updates._pick(rels, "2.0.0rc1")["tag_name"] == "v2.1.0rc1"
     assert updates._pick([rel("v2.2.0", draft=True)], "2.0.0") is None
+    assert updates._pick([rel("v2.2.0b1")], "2.0.0") is None  # a beta by its tag, whatever GitHub's checkbox says
 
 
 @pytest.fixture()

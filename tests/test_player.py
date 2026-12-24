@@ -85,6 +85,7 @@ def test_commands(home, key, prefix, expect):
     ("--x='single quoted' \\-y", False, ["--x=single quoted", "-y"]),
     ('"C:\\Program Files\\subs\\a b.ass" /play', True, ["C:\\Program Files\\subs\\a b.ass", "/play"]),
     ("C:\\subs\\a.ass /fullscreen", True, ["C:\\subs\\a.ass", "/fullscreen"]),  # posix would eat the backslashes
+    ('--sub-font="Open Sans" --title=O\'Brien', True, ["--sub-font=Open Sans", "--title=O'Brien"]),
     ("", True, []),
 ])
 def test_split_args(text, win, expect):

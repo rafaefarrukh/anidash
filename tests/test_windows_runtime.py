@@ -216,8 +216,9 @@ def test_second_launch_of_same_build_shows_window(monkeypatch):
 def test_launch_of_new_code_replaces_the_old_instance(monkeypatch):
     """pipx --force/paru replaced the files while the old code kept running: the new launch takes over."""
     from anidash import service
-    info = {"port": 1, "token": "t", "pid": 1, "version": "2.0.0rc1"}  # rc1 wrote no build id
-    calls, locks = [], iter([False, True])
+    info = {"port": 1, "token": "t", "pid": 4242, "version": "2.0.0rc1"}  # rc1 wrote no build id
+    calls, locks, alive = [], iter([False, True, True]), iter([True, False])  # rc1's lock was in another folder: ask for its pid too
+    monkeypatch.setattr(service.psutil, "pid_exists", lambda pid: next(alive))
     monkeypatch.setattr(runtime, "running", lambda: info)
     monkeypatch.setattr(runtime, "call", lambda method, path, i=None, **kw: calls.append(path))
     monkeypatch.setattr(runtime, "acquire_lock", lambda: next(locks))
@@ -240,3 +241,23 @@ def test_free_port_reuses_a_just_closed_port():
     srv.close()
     if sys.platform != "win32":
         assert runtime.free_port(port) == port
+
+
+def test_window_opens_https_and_configured_addresses_only(home, monkeypatch):
+    opened = []
+    monkeypatch.setattr(desktop.webbrowser, "open", opened.append)
+    db.set_settings({"nyaa_base": "http://nyaa.lan", "qbit_url": "http://192.168.1.5:8080"})
+    b = desktop.Bridge()
+    ok = ["https://anilist.co/home", "http://127.0.0.1:8080", "http://192.168.1.5:8080/", "http://nyaa.lan/x"]
+    assert all(b.open_url(u) for u in ok) and opened == ok
+    assert not any(b.open_url(u) for u in ("http://evil.example", "file:///etc/passwd", "javascript:alert(1)")) and opened == ok
+
+
+def test_requests_to_the_service_skip_a_system_proxy(home, monkeypatch):
+    seen = []
+    monkeypatch.setattr(runtime.httpx, "get", lambda url, **kw: seen.append(kw) or (_ for _ in ()).throw(runtime.httpx.ConnectError("x")))
+    monkeypatch.setattr(runtime.httpx, "request", lambda *a, **kw: seen.append(kw))
+    runtime.probe(8787)
+    with contextlib.suppress(Exception):
+        runtime.call("POST", "/api/ui/show", {"port": 8787, "token": "t"})
+    assert len(seen) == 2 and all(kw["trust_env"] is False for kw in seen)

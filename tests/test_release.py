@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from anidash import anilist, cli, db, paths, selftest
+from anidash import anilist, cli, db, selftest
 
 
 def test_builtin_client_and_override(home):
@@ -17,12 +17,14 @@ def test_builtin_client_and_override(home):
     assert anilist.client_id() == "55203"
 
 
-def test_runtime_dir_not_in_temp_on_windows(monkeypatch, tmp_path):
-    monkeypatch.setattr(paths, "IS_WIN", True)
-    assert paths._runtime_dir(tmp_path / "data") == tmp_path / "data" / "run"
-    monkeypatch.setattr(paths, "IS_WIN", False)
-    monkeypatch.setattr(paths.platformdirs, "user_runtime_dir", lambda *a, **k: "/run/user/1000/anidash")
-    assert paths._runtime_dir(tmp_path / "data") == Path("/run/user/1000/anidash")
+def test_runtime_dir_is_with_the_data(tmp_path):
+    """Not in %TEMP% (Storage Sense empties it) or $XDG_RUNTIME_DIR (cron and su have another one: two instances)."""
+    import os
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k != "ANIDASH_HOME"} | {"XDG_RUNTIME_DIR": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c", "from anidash import paths; print(paths.RUNTIME_DIR); print(paths.DATA_DIR)"],
+                         env=env, capture_output=True, text=True, check=True).stdout.split("\n")
+    assert Path(out[0]) == Path(out[1]) / "run"
 
 
 def test_selftest_writes_json(tmp_path):
