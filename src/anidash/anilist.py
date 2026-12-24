@@ -153,16 +153,21 @@ SORTS = {"popularity": "POPULARITY_DESC", "score": "SCORE_DESC", "newest": "STAR
 
 def search(q: str = "", page: int = 1, format: str | None = None, status: str | None = None, season: str | None = None,
            year: int | None = None, genre: str | None = None, sort: str = "popularity") -> dict:
-    """One page of AniList's anime search (no adult titles). Null filters are ignored by AniList.
+    """One page of AniList's anime search (no adult titles).
     Uses the token when there is one, so cards can show your list status."""
     sorts = (["SEARCH_MATCH"] if q else []) + [SORTS.get(sort, "POPULARITY_DESC")]
-    vars_ = {"q": q or None, "p": page, "f": [format] if format else None, "st": status, "s": season, "y": year,
-             "g": [genre] if genre else None, "sort": sorts}
+    # only the filters in use: anidash's search got HTTP 500 for every query while it sent the unused ones as null
+    used = [(name, type_, arg, v) for name, type_, arg, v in (
+        ("q", "String", "search", q), ("f", "[MediaFormat]", "format_in", format and [format]), ("st", "MediaStatus", "status", status),
+        ("s", "MediaSeason", "season", season), ("y", "Int", "seasonYear", year), ("g", "[String]", "genre_in", genre and [genre])) if v]
+    decl = "".join(f",${name}:{type_}" for name, type_, _, _ in used)
+    filters = "".join(f", {arg}:${name}" for name, _, arg, _ in used)
+    vars_ = {"p": page, "sort": sorts, **{name: v for name, _, _, v in used}}
 
     def ask(auth: bool) -> dict:
-        return gql(f"""query($q:String,$p:Int,$f:[MediaFormat],$st:MediaStatus,$s:MediaSeason,$y:Int,$g:[String],$sort:[MediaSort]){{
+        return gql(f"""query($p:Int,$sort:[MediaSort]{decl}){{
             Page(page:$p, perPage:20){{ pageInfo{{ hasNextPage }}
-              media(search:$q, type:ANIME, isAdult:false, format_in:$f, status:$st, season:$s, seasonYear:$y, genre_in:$g, sort:$sort){{
+              media(type:ANIME, isAdult:false, sort:$sort{filters}){{
                 {MEDIA_CARD} {"mediaListEntry { status }" if auth else ""} }} }} }}""", vars_, auth=auth, patient=False)["Page"]
     try:
         d = ask(bool(vault.get("anilist_token")))

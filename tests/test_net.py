@@ -1,4 +1,6 @@
 """How the AniList and Nyaa clients handle odd answers. HTTP is faked."""
+import re
+
 import httpx
 import pytest
 
@@ -66,6 +68,27 @@ def test_expired_login_still_searches(monkeypatch):
     monkeypatch.setattr(anilist, "gql", gql)
     monkeypatch.setattr(anilist.vault, "get", lambda k: "old")
     assert anilist.search(q="x") is not None
+
+
+def test_search_sends_only_the_filters_in_use(monkeypatch):
+    """Unused filters used to go out as nulls, and AniList answered HTTP 500 to every search."""
+    sent = []
+
+    def gql(q, v=None, **kw):
+        sent.append((q, v))
+        return {"Page": {"pageInfo": {"hasNextPage": False}, "media": []}}
+    monkeypatch.setattr(anilist, "gql", gql)
+    monkeypatch.setattr(anilist.vault, "get", lambda k: None)
+    anilist.search()
+    anilist.search(q="x", genre="Drama")
+    anilist.search("x", 2, "TV", "FINISHED", "FALL", 2020, "Drama", "score")
+    for q, v in sent:
+        head, body = q.split("{", 1)
+        declared = set(re.findall(r"\$(\w+):", head))
+        assert declared == set(re.findall(r"\$(\w+)", body)) == set(v) and None not in v.values()
+    assert set(sent[0][1]) == {"p", "sort"} and set(sent[1][1]) == {"p", "sort", "q", "g"}
+    assert sent[2][1] == {"p": 2, "sort": ["SEARCH_MATCH", "SCORE_DESC"], "q": "x", "f": ["TV"], "st": "FINISHED", "s": "FALL",
+                          "y": 2020, "g": ["Drama"]}
 
 
 def test_an_entry_only_in_a_custom_list_counts_once(monkeypatch):
