@@ -156,7 +156,7 @@ def search(q: str = "", page: int = 1, format: str | None = None, status: str | 
     """One page of AniList's anime search (no adult titles).
     Uses the token when there is one, so cards can show your list status."""
     sorts = (["SEARCH_MATCH"] if q else []) + [SORTS.get(sort, "POPULARITY_DESC")]
-    # only the filters in use: anidash's search got HTTP 500 for every query while it sent the unused ones as null
+    # only the filters in use: AniList answers HTTP 500 to `format_in: null` (seen 2026-12-24; the other nulls pass)
     used = [(name, type_, arg, v) for name, type_, arg, v in (
         ("q", "String", "search", q), ("f", "[MediaFormat]", "format_in", format and [format]), ("st", "MediaStatus", "status", status),
         ("s", "MediaSeason", "season", season), ("y", "Int", "seasonYear", year), ("g", "[String]", "genre_in", genre and [genre])) if v]

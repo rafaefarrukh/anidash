@@ -71,7 +71,7 @@ def test_expired_login_still_searches(monkeypatch):
 
 
 def test_search_sends_only_the_filters_in_use(monkeypatch):
-    """Unused filters used to go out as nulls, and AniList answered HTTP 500 to every search."""
+    """AniList answers HTTP 500 to `format_in: null`, which every search without a format used to send."""
     sent = []
 
     def gql(q, v=None, **kw):

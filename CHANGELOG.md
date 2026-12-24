@@ -25,7 +25,7 @@
   - *Starting and quitting:* the window reopens after it was closed; Quit followed by a start works; a system proxy, a late or locked wallet and a second session no longer break it.
   - *qBittorrent:* a changed password no longer gets this PC banned; hybrid (v1+v2) torrents are recognised.
   - *Faster:* the show list asks the download engine once instead of once per show, and the log is indexed.
-- Discover: searches send AniList only the filters you set (every search in 2.1.0rc1 got "HTTP 500").
+- Discover: searches send AniList only the filters you set (in 2.1.0rc1 every search without a format got "HTTP 500").
 - Linux: the title bar and the app list show the new icon (KDE kept the old one, or none).
 - The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
 
