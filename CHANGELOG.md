@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 — unreleased (2.1.0rc1 is the test pre-release)
+## 2.1.0 — unreleased (2.1.0rc1 and rc2 are test pre-releases)
 
 2.0.0 was never released: 2.1.0 is the first v2 release and includes everything below, from the 2.0.0 section on.
 
@@ -25,6 +25,8 @@
   - *Starting and quitting:* the window reopens after it was closed; Quit followed by a start works; a system proxy, a late or locked wallet and a second session no longer break it.
   - *qBittorrent:* a changed password no longer gets this PC banned; hybrid (v1+v2) torrents are recognised.
   - *Faster:* the show list asks the download engine once instead of once per show, and the log is indexed.
+- Discover: searches send AniList only the filters you set (every search in 2.1.0rc1 got "HTTP 500").
+- Linux: the title bar and the app list show the new icon (KDE kept the old one, or none).
 - The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
 
 ## 2.0.0 — not released (tested as 2.0.0rc1; shipped in 2.1.0)

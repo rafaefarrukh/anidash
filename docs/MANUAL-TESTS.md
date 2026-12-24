@@ -17,8 +17,8 @@ Get the builds from the [v2.1.0rc1 release](https://github.com/rafaefarrukh/anid
 - [ ] Settings → *Check now* finds no newer release (or the rc banner, see *Update flow*).
 
 ## Linux — KDE Plasma (EndeavourOS)
-- [ ] Install: `pipx install --system-site-packages <the rc1 .whl link>` (README *Any Linux*). `anidash` opens a native window (WebKitGTK), not the browser.
-- [ ] App menu entry and icon appear after the first launch.
+- [ ] Install: `pipx install --system-site-packages <the .whl link of the newest rc>` (README *Any Linux*). `anidash` opens a native window (WebKitGTK), not the browser.
+- [ ] App menu entry and icon appear after the first launch; the window's title bar shows the same icon (upgrading from rc1 too, without logging out).
 - [ ] Tray icon appears in the system tray.
 - [ ] Trash goes to the KDE Trash (`~/.local/share/Trash`), restorable from Dolphin.
 - [ ] Python 3.14 (if your system Python is 3.14): with `libtorrent-rasterbar` installed, the built-in engine runs; without it, setup shows the "needs libtorrent" message instead of crashing.
