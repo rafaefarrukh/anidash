@@ -37,16 +37,24 @@ def webview2_version() -> str | None:
     return None
 
 
+def _own_hosts() -> set[str]:
+    """Hosts the user entered in Settings: a Nyaa mirror, qBittorrent on another machine."""
+    from . import db
+    return {urlparse(str(db.setting(k))).netloc for k in ("nyaa_base", "qbit_url")}
+
+
 class Bridge:
     """Exposed to the dashboard as window.pywebview.api.*"""
 
     def __init__(self):
         self._main = None  # underscore: pywebview exposes public attributes to JS and chokes on a Window's natives
 
-    def open_url(self, url: str):
-        u = urlparse(url)  # https anywhere; plain http only for a local service such as the qBittorrent Web UI
-        if u.scheme == "https" or (u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost", "::1")):
+    def open_url(self, url: str) -> bool:
+        u = urlparse(url)  # https anywhere; plain http only for a local service or an address from Settings
+        ok = u.scheme == "https" or (u.scheme == "http" and (u.hostname in ("127.0.0.1", "localhost", "::1") or u.netloc in _own_hosts()))
+        if ok:
             webbrowser.open(url)
+        return ok
 
     def anilist_login(self, url: str) -> dict:
         """Open AniList's authorize page in a child window and capture the token from the redirect
@@ -81,10 +89,16 @@ class Bridge:
 
 def _raise_loop(win, info, gone_after: int = 30):
     seen, misses = None, 0
+    http = httpx.Client(timeout=2, trust_env=False)  # one for all polls: a new one each second costs 8x the CPU
     while True:
         time.sleep(1)
         try:
-            seq = httpx.get(f"http://127.0.0.1:{info['port']}/api/ui/seq", timeout=2).json()["seq"]
+            now = runtime.read()
+            if now and now.get("pid") != info.get("pid"):  # the service was restarted; it opens its own window
+                with contextlib.suppress(Exception):
+                    win.destroy()
+                return
+            seq = http.get(f"http://127.0.0.1:{info['port']}/api/ui/seq").json()["seq"]
             misses = 0
         except Exception:
             misses += 1
@@ -125,7 +139,9 @@ def main():
     bridge._main = win
     paths.WEBVIEW_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        webview.start(lambda: _raise_loop(win, info), private_mode=False, storage_path=str(paths.WEBVIEW_DIR),
+        # a daemon thread: pywebview runs this function in one that would keep the process alive after its window is
+        # closed, and the service then "raises" that dead window instead of opening a new one
+        webview.start(lambda: threading.Thread(target=_raise_loop, args=(win, info), daemon=True).start(), private_mode=False, storage_path=str(paths.WEBVIEW_DIR),
                       icon=str(paths.ASSETS_DIR / "icon.png"), gui=_gui())
     except webview.WebViewException as e:  # no GTK/Qt/WebView2: the dashboard works in any browser too
         _browser_fallback(info, str(e))

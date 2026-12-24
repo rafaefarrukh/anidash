@@ -96,7 +96,9 @@ def split_args(s: str, win: bool | None = None) -> list[str]:
     """User-typed arguments. Windows quoting keeps backslashes ("C:\\x y" stays one argument, quotes removed)."""
     if not (IS_WIN if win is None else win):
         return shlex.split(s)
-    return [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in shlex.split(s, posix=False)]
+    lx = shlex.shlex(s, posix=True, punctuation_chars=False)
+    lx.whitespace_split, lx.escape, lx.quotes, lx.commenters = True, "", '"', ""
+    return list(lx)
 
 
 def command(key: str, prefix: list[str], path: Path) -> list[str]:

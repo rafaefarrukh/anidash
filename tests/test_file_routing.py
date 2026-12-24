@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pytest
 from send2trash.exceptions import TrashPermissionError
 
-from anidash import db, files, jobs, storage
+from anidash import db, engine, files, jobs, storage
 
 
 @pytest.fixture()
@@ -216,3 +216,35 @@ def test_orphaned_staging_folders_go_to_the_trash_once(lib, monkeypatch):
     assert sent == ["b" * 40]  # the live download stays
     jobs.check_library()
     assert sent == ["b" * 40]  # once per start
+
+
+def test_dropped_network_mount_pauses(lib, monkeypatch):
+    """sshfs/NFS after the connection dropped: still in the mount table, but every access raises ENOTCONN."""
+    jobs.check_library()
+
+    def dead(self, *a, **kw):
+        raise OSError(107, "Transport endpoint is not connected")
+    monkeypatch.setattr(type(lib), "mkdir", dead)
+    assert "not available" in jobs.check_library() and engine._held
+
+
+def test_full_disk_keeps_the_download_and_tries_again(lib, monkeypatch):
+    (lib / "new.mkv").write_text("episode")
+    real = files.move
+
+    def full(a, b):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(files, "move", full)
+    assert not jobs.file_op("move", lib / "new.mkv", lib / "ep.mkv", 1, 1)
+    monkeypatch.setattr(files, "move", real)
+    jobs.run_pending()
+    assert (lib / "ep.mkv").read_text() == "episode" and not db.q("SELECT * FROM pending_op")
+
+
+def test_a_new_episode_waits_for_the_trashing_of_its_folder(lib, monkeypatch):
+    """The show's folder waits for the trash (a player has a file open): a file moved in now would go with it."""
+    (lib / "Show").mkdir()
+    (lib / "new.mkv").write_text("x")
+    db.x("INSERT INTO pending_op(kind, src, created) VALUES('trash', ?, ?)", str(lib / "Show"), time.time())
+    assert not jobs.file_op("move", lib / "new.mkv", lib / "Show" / "ep.mkv", 1, 1)
+    assert (lib / "new.mkv").exists()

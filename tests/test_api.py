@@ -61,7 +61,7 @@ def test_setup_status_shape(client):
 
 
 def test_token_endpoint_validates_with_anilist(client, monkeypatch):
-    monkeypatch.setattr(api.anilist, "viewer", lambda token=None: {"name": "rafae", "id": 1, "mediaListOptions": {"scoreFormat": "POINT_10"}})
+    monkeypatch.setattr(api.anilist, "viewer", lambda token=None, patient=True: {"name": "rafae", "id": 1, "mediaListOptions": {"scoreFormat": "POINT_10"}})
     stored = {}
     monkeypatch.setattr(vault, "set", lambda k, v: stored.__setitem__(k, v))
     r = client.post("/api/account/token", json={"token": "x" * 40, "expires_in": 86400}, headers=H)
@@ -218,3 +218,115 @@ def test_impatient_anilist_calls_fail_fast(monkeypatch):
         anilist.gql("q", auth=False, patient=False)
     assert anilist._locked_until > 0
     monkeypatch.setattr(anilist, "_locked_until", 0.0)
+
+
+# -- tracked shows and settings -----------------------------------------------------------
+def _show(mid, title="Show", **ep):
+    db.x("INSERT INTO anime(anilist_id, title_en, title_romaji, display_title, search_alias, added_at) VALUES(?,?,?,?,?,0)", mid, title, title, title, title)
+    if ep:
+        cols = {"anilist_id": mid, "number": 1, "airs_at": 1, "state": "done", **ep}
+        db.x(f"INSERT INTO episode({','.join(cols)}) VALUES({','.join('?' * len(cols))})", *cols.values())
+
+
+def test_other_sites_cannot_read_the_api(client):
+    assert client.get("/api/anime", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.get("/api/anime", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
+    assert client.get("/").headers["X-Frame-Options"] == "DENY"
+
+
+def test_the_show_list_asks_the_engine_once(client, monkeypatch, fake_engine):
+    calls = []
+    monkeypatch.setattr(fake_engine, "torrents", lambda: calls.append(1) or [])
+    for mid in range(1, 6):
+        _show(mid, f"S{mid}", state="downloading", infohash=f"{mid:040x}")
+    assert len(client.get("/api/anime").json()) == 5
+    client.get("/api/downloads")
+    assert len(calls) == 1
+
+
+def test_a_hung_engine_does_not_hold_up_the_dashboard(client, monkeypatch, fake_engine):
+    calls = []
+
+    def hung():
+        calls.append(1)
+        raise TimeoutError
+    monkeypatch.setattr(fake_engine, "torrents", hung)
+    _show(1, state="downloading", infohash="a" * 40)
+    for _ in range(3):
+        assert client.get("/api/anime").status_code == 200
+    assert len(calls) == 1
+
+
+def test_two_shows_cannot_share_a_folder(client):
+    _show(1, "One")
+    _show(2, "Two")
+    body = {"alias": "Two", "display": "one", "offset": 0, "trusted": True, "prefs": []}
+    assert client.patch("/api/anime/2", json=body, headers=H).status_code == 409
+    assert client.patch("/api/anime/2", json={**body, "display": "Two!"}, headers=H).status_code == 200
+    assert client.patch("/api/anime/2", json={**body, "display": "Two", "alias": "  "}, headers=H).status_code == 422
+
+
+def test_removing_a_show_needs_its_drive(client, monkeypatch):
+    _show(1, file_path="/x/a.mkv")
+    monkeypatch.setattr(api.jobs, "check_library", lambda: "The library folder is not available.")
+    monkeypatch.setattr(api.anilist, "save_entry", lambda *a, **k: pytest.fail("AniList changed"))
+    r = client.request("DELETE", "/api/anime/1", json={"status": "DROPPED"}, headers=H)
+    assert r.status_code == 409 and db.one("SELECT 1 FROM anime")
+
+
+def test_settings_are_all_or_nothing(client):
+    r = client.patch("/api/settings", json={"poll_minutes": 45, "engine": "nope"}, headers=H)
+    assert r.status_code == 422 and db.setting("poll_minutes") == 20
+
+
+def test_saving_settings_does_not_adopt_an_empty_mount_point(client, home, monkeypatch):
+    """The drive is unplugged and the form still holds its path: that isn't "use the folder that is there now"."""
+    lib = db.setting("library_path")
+    db.set_settings({"library_fp": {"kind": "removable", "fs_type": "ntfs", "volume": "usb"}})
+    assert client.patch("/api/settings", json={"library_path": lib, "give_up_days": 9}, headers=H).status_code == 200
+    assert db.setting("library_fp")["kind"] == "removable" and db.setting("give_up_days") == 9
+    client.patch("/api/settings", json={"library_path": lib, "library_confirm": True}, headers=H)
+    assert db.setting("library_fp") != {"kind": "removable", "fs_type": "ntfs", "volume": "usb"}
+    assert client.patch("/api/settings", json={"library_path": "relative/folder"}, headers=H).status_code == 422
+
+
+def test_changing_the_library_folder(client, home, fake_engine):
+    old = api.files.library_root()
+    (old / "Show").mkdir()
+    (old / "Show" / "1.mkv").touch()
+    _show(1, file_path=str(old / "Show" / "1.mkv"))
+    db.x("INSERT INTO episode(anilist_id, number, state, infohash, airs_at) VALUES(1, 2, 'downloading', ?, 1)", "a" * 40)
+    assert client.patch("/api/settings", json={"library_path": str(home / "New")}, headers=H).status_code == 200
+    assert fake_engine.removed == ["a" * 40]  # it was writing into the old folder
+    assert db.one("SELECT state FROM episode WHERE number=2")["state"] == "searching"
+    assert api.files.locate(old / "Show" / "1.mkv").exists()  # still plays and expires where it is
+
+
+def test_a_longer_retention_reaches_existing_episodes(client):
+    now = api.time.time()
+    _show(1, downloaded_at=now - 10 * 86400, delete_after=now + 20 * 86400)
+    client.patch("/api/settings", json={"retention_days": 90}, headers=H)
+    assert db.one("SELECT delete_after d FROM episode")["d"] == pytest.approx(now + 80 * 86400, abs=5)
+    client.patch("/api/settings", json={"retention_days": 5}, headers=H)  # already past it: a day's notice
+    assert db.one("SELECT delete_after d FROM episode")["d"] == pytest.approx(now + 86400, abs=5)
+
+
+def test_a_list_answer_from_before_a_change_is_not_kept(client, monkeypatch):
+    api._cache.clear()
+    answers = ["old", "new"]
+
+    def fetch():
+        if len(answers) == 2:
+            api.forget_list()  # Track was pressed while AniList was answering
+        return answers.pop(0)
+    assert api._cached(("mylist", 1), fetch) == "old"
+    assert api._cached(("mylist", 1), fetch) == "new"
+
+
+def test_locked_wallet_is_explained(client, monkeypatch):
+    def locked(*a):
+        raise vault.Locked("Unlock it")
+    monkeypatch.setattr(api.anilist, "viewer", lambda token=None, **k: {"name": "me", "mediaListOptions": {"scoreFormat": "POINT_10"}})
+    monkeypatch.setattr(api.vault, "set", locked)
+    r = client.post("/api/account/token", json={"token": "x" * 40}, headers=H)
+    assert r.status_code == 503 and r.json()["detail"] == "Unlock it"

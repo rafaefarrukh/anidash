@@ -46,7 +46,7 @@ def _pick(releases: list[dict], current: str) -> dict | None:
     pre_ok, best = is_prerelease(current), None
     for rel in releases:
         v = parse(rel.get("tag_name") or "")
-        if not v or rel.get("draft") or (rel.get("prerelease") and not pre_ok):
+        if not v or rel.get("draft") or ((rel.get("prerelease") or v[3] < 3) and not pre_ok):  # v[3]: a/b/rc by its tag
             continue
         if best is None or v > best[0]:
             best = (v, rel)

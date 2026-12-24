@@ -1,7 +1,7 @@
 import pytest
 
 from anidash.nyaa import parse_size
-from anidash.parser import parse
+from anidash.parser import match_title, parse
 
 # (name, group, episode, episode_end, resolution, version, ext)
 CASES = [
@@ -28,6 +28,7 @@ REJECT = [
     "[SubsPlease] Show (01-12) (1080p) [Batch]",            # batch
     "[Erai-raws] Show - 01 ~ 12 [1080p][Batch][Multiple Subtitle]",
     "[Group] Show Complete Series [1080p]",
+    "[SubsPlease] Show - 24.5 (1080p) [ABCD].mkv",          # a recap, not episode 24
     "",
 ]
 
@@ -50,3 +51,23 @@ def test_size():
     assert parse_size("700 MB") == 700_000_000
     assert parse_size("") == 0
     assert parse_size("junk") == 0
+
+
+TITLES = ["Boku no Hero Academia", "My Hero Academia"]
+
+
+@pytest.mark.parametrize("release, alias, titles, fits", [
+    ("[SubsPlease] Boku no Hero Academia - 05 (1080p) [A].mkv", TITLES[0], TITLES, 0),
+    ("[ToonsHub] My Hero Academia S01E05 1080p WEB-DL", TITLES[0], TITLES, 0),
+    ("[ToonsHub] Some Title S01E05 1080p WEB-DL (Boku no Hero Academia, Multi-Subs)", TITLES[0], TITLES, 0),
+    ("[SubsPlease] Vigilante - Boku no Hero Academia Illegals - 05 (1080p) [A].mkv", TITLES[0], TITLES, None),
+    ("[SubsPlease] Boku no Hero Academia S2 - 05 (1080p) [A].mkv", TITLES[0], TITLES, None),       # another season
+    ("[ToonsHub] My Hero Academia S03E05 1080p WEB-DL", TITLES[0], TITLES, None),
+    ("[SubsPlease] Ken Deshita S2 - 05 (1080p) [A].mkv", "Ken Deshita 2nd Season", ["Ken Deshita 2nd Season"], 0),
+    ("[SubsPlease] Ken Deshita - 05 (1080p) [A].mkv", "Ken Deshita 2nd Season", ["Ken Deshita 2nd Season"], None),
+    ("[SubsPlease] Re Zero kara - 05 (1080p) [A].mkv", "Re:Zero kara", ["Re:Zero kara"], 0),          # punctuation
+    ("[SubsPlease] BokuAca - 05 (1080p) [A].mkv", "BokuAca", TITLES, 0),                               # alias typed by hand
+    ("[SubsPlease] BokuAca Final - 05 (1080p) [A].mkv", "BokuAca", TITLES, 1),                         # could be it
+])
+def test_match_title(release, alias, titles, fits):
+    assert match_title(parse(release), alias, titles) == fits

@@ -39,6 +39,14 @@ class AniListError(Exception):
     pass
 
 
+class Unavailable(AniListError):
+    """AniList is down, unreachable or rate-limiting: any other request would fail too."""
+
+
+class NotFound(AniListError):
+    pass
+
+
 class _Bucket:
     def __init__(self, per_min=25, burst=4):
         self.rate, self.cap, self.tokens = per_min / 60, burst, burst
@@ -77,7 +85,7 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
         wait = _locked_until - time.time()
         if wait > 0:
             if not patient:
-                raise AniListError(f"AniList rate limit: try again in {int(wait) + 1} s")
+                raise Unavailable(f"AniList rate limit: try again in {int(wait) + 1} s")
             time.sleep(wait)
         _bucket.take()
         with _sem:
@@ -85,7 +93,7 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
                 r = _http.post(URL, json={"query": query, "variables": variables or {}}, headers=headers)
             except httpx.HTTPError as e:
                 if attempt == 3 or not patient:
-                    raise AniListError(f"network error: {e}") from e
+                    raise Unavailable(f"network error: {e}") from e
                 time.sleep(5 * (attempt + 1))
                 continue
         if r.status_code == 429:
@@ -94,12 +102,12 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
             _locked_until = time.time() + secs
             log.warning("AniList 429, backing off %ss", secs)
             if not patient:
-                raise AniListError(f"AniList rate limit: try again in {secs} s")
+                raise Unavailable(f"AniList rate limit: try again in {secs} s")
             continue
         if r.status_code >= 500:
             log.warning("AniList HTTP %s: %s", r.status_code, r.text[:300])
-            if not patient and attempt:
-                raise AniListError(f"AniList is having trouble (HTTP {r.status_code}); try again later")
+            if attempt == 3 or not patient and attempt:
+                raise Unavailable(f"AniList is having trouble (HTTP {r.status_code}); try again later")
             time.sleep(10 * (attempt + 1) if patient else 1)
             continue
         if "json" not in r.headers.get("content-type", ""):
@@ -112,9 +120,9 @@ def gql(query: str, variables: dict | None = None, token: str | None = None, aut
         if errors:
             msg = "; ".join(e.get("message", "?") for e in errors)
             log.warning("AniList error (HTTP %s): %s", r.status_code, msg)
-            raise AniListError(msg)
+            raise (NotFound if r.status_code == 404 else AniListError)(msg)
         return body["data"]
-    raise AniListError("AniList rate limit, gave up after retries")
+    raise Unavailable("AniList rate limit, gave up after retries")
 
 
 MEDIA = """id siteUrl episodes season seasonYear status
@@ -128,12 +136,12 @@ def clean_desc(s: str | None) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def viewer(token: str | None = None) -> dict:
-    return gql("query { Viewer { id name mediaListOptions { scoreFormat } } }", token=token)["Viewer"]
+def viewer(token: str | None = None, patient: bool = True) -> dict:
+    return gql("query { Viewer { id name mediaListOptions { scoreFormat } } }", token=token, patient=patient)["Viewer"]
 
 
-def media(mid: int) -> dict:
-    return gql(f"query($id:Int){{ Media(id:$id, type:ANIME){{ {MEDIA_AUTH} }} }}", {"id": mid})["Media"]
+def media(mid: int, patient: bool = True) -> dict:
+    return gql(f"query($id:Int){{ Media(id:$id, type:ANIME){{ {MEDIA_AUTH} }} }}", {"id": mid}, patient=patient)["Media"]
 
 
 # Discover / My list: everything the row cards show
@@ -148,13 +156,18 @@ def search(q: str = "", page: int = 1, format: str | None = None, status: str | 
     """One page of AniList's anime search (no adult titles). Null filters are ignored by AniList.
     Uses the token when there is one, so cards can show your list status."""
     sorts = (["SEARCH_MATCH"] if q else []) + [SORTS.get(sort, "POPULARITY_DESC")]
-    token = vault.get("anilist_token")
-    d = gql(f"""query($q:String,$p:Int,$f:[MediaFormat],$st:MediaStatus,$s:MediaSeason,$y:Int,$g:[String],$sort:[MediaSort]){{
-        Page(page:$p, perPage:20){{ pageInfo{{ hasNextPage }}
-          media(search:$q, type:ANIME, isAdult:false, format_in:$f, status:$st, season:$s, seasonYear:$y, genre_in:$g, sort:$sort){{
-            {MEDIA_CARD} {"mediaListEntry { status }" if token else ""} }} }} }}""",
-            {"q": q or None, "p": page, "f": [format] if format else None, "st": status, "s": season, "y": year,
-             "g": [genre] if genre else None, "sort": sorts}, auth=bool(token), patient=False)["Page"]
+    vars_ = {"q": q or None, "p": page, "f": [format] if format else None, "st": status, "s": season, "y": year,
+             "g": [genre] if genre else None, "sort": sorts}
+
+    def ask(auth: bool) -> dict:
+        return gql(f"""query($q:String,$p:Int,$f:[MediaFormat],$st:MediaStatus,$s:MediaSeason,$y:Int,$g:[String],$sort:[MediaSort]){{
+            Page(page:$p, perPage:20){{ pageInfo{{ hasNextPage }}
+              media(search:$q, type:ANIME, isAdult:false, format_in:$f, status:$st, season:$s, seasonYear:$y, genre_in:$g, sort:$sort){{
+                {MEDIA_CARD} {"mediaListEntry { status }" if auth else ""} }} }} }}""", vars_, auth=auth, patient=False)["Page"]
+    try:
+        d = ask(bool(vault.get("anilist_token")))
+    except AuthError:  # expired: searching works without a login
+        d = ask(False)
     return {"media": d["media"], "has_next": d["pageInfo"]["hasNextPage"]}
 
 
@@ -165,11 +178,17 @@ def full_list(user_id: int, patient: bool = False) -> list[dict]:
         d = gql(f"""query($u:Int,$c:Int){{ MediaListCollection(userId:$u, type:ANIME, chunk:$c, perChunk:500){{ hasNextChunk
             lists{{ isCustomList entries{{ status score progress updatedAt startedAt{{ year month day }} completedAt{{ year month day }}
               media{{ {MEDIA_CARD} }} }} }} }} }}""", {"u": user_id, "c": chunk}, patient=patient)["MediaListCollection"]
-        out += [e for lst in d["lists"] if not lst.get("isCustomList") for e in lst["entries"]]
+        out += [e for lst in d["lists"] for e in lst["entries"]]
         if not d["hasNextChunk"]:
             break
         chunk += 1
-    return out
+    return _unique(out)
+
+
+def _unique(entries: list[dict]) -> list[dict]:
+    """An entry is in its status list and in every custom list it was added to (or, if hidden from the status
+    lists, only in those)."""
+    return list({e["media"]["id"]: e for e in entries}.values())
 
 
 def genres() -> list[str]:
@@ -179,11 +198,12 @@ def genres() -> list[str]:
 def current_list(user_id: int) -> list[dict]:
     d = gql(f"""query($u:Int){{ MediaListCollection(userId:$u, type:ANIME, status:CURRENT){{
         lists{{ entries{{ progress media{{ {MEDIA} }} }} }} }} }}""", {"u": user_id})
-    return [e for lst in d["MediaListCollection"]["lists"] for e in lst["entries"]]
+    return _unique([e for lst in d["MediaListCollection"]["lists"] for e in lst["entries"]])
 
 
-def schedules(ids: list[int]) -> list[dict]:
-    """All episodes (aired and upcoming) for up to 25 shows, batched."""
+def schedules(ids: list[int], after: dict[int, int] | None = None) -> list[dict]:
+    """Episodes (aired and upcoming), batched. A long-running show's first 25 come with the batch, the rest from
+    `after[id]` (what you have watched) on: 1000 watched episodes would cost 40 requests a day."""
     out = []
     for i in range(0, len(ids), 10):
         chunk = ids[i:i + 10]
@@ -192,18 +212,21 @@ def schedules(ids: list[int]) -> list[dict]:
                 {"ids": chunk})
         for m in d["Page"]["media"]:
             nodes = m["airingSchedule"]["nodes"]
-            page = 2
-            while m["airingSchedule"]["pageInfo"]["hasNextPage"] and page < 6:
-                more = gql("""query($id:Int,$p:Int){ Media(id:$id){ airingSchedule(page:$p, perPage:25){
-                    pageInfo{ hasNextPage } nodes{ episode airingAt } } } }""", {"id": m["id"], "p": page})["Media"]
-                m["airingSchedule"] = more["airingSchedule"]
-                nodes += more["airingSchedule"]["nodes"]
+            more, page = m["airingSchedule"]["pageInfo"]["hasNextPage"], 1
+            seen = {n["episode"] for n in nodes}
+            while more and page <= 40:  # 2000 episodes
+                p = gql("""query($id:Int,$p:Int,$n:Int){ Page(page:$p, perPage:50){ pageInfo{ hasNextPage }
+                    airingSchedules(mediaId:$id, episode_greater:$n, sort:EPISODE){ episode airingAt } } }""",
+                        {"id": m["id"], "p": page, "n": (after or {}).get(m["id"], 0)})["Page"]
+                nodes += [n for n in p["airingSchedules"] if n["episode"] not in seen]
+                more = p["pageInfo"]["hasNextPage"]
                 page += 1
             out.append({"id": m["id"], "episodes": m["episodes"], "status": m["status"], "nodes": nodes})
     return out
 
 
-def save_entry(mid: int, status: str | None = None, progress: int | None = None, score: float | None = None) -> dict:
+def save_entry(mid: int, status: str | None = None, progress: int | None = None, score: float | None = None,
+               patient: bool = True) -> dict:
     vars_, decl, args = {"mediaId": mid}, ["$mediaId:Int"], ["mediaId:$mediaId"]
     for name, typ, val in (("status", "MediaListStatus", status), ("progress", "Int", progress), ("score", "Float", score)):
         if val is not None:
@@ -211,7 +234,7 @@ def save_entry(mid: int, status: str | None = None, progress: int | None = None,
             decl.append(f"${name}:{typ}")
             args.append(f"{name}:${name}")
     q = f"mutation({','.join(decl)}){{ SaveMediaListEntry({','.join(args)}){{ id status progress }} }}"
-    return gql(q, vars_)["SaveMediaListEntry"]
+    return gql(q, vars_, patient=patient)["SaveMediaListEntry"]
 
 
 def push_progress(mid: int, number: int) -> int:

@@ -53,7 +53,7 @@
 <div class="card">
 <div class="row eyebrow" style="grid-template-columns:minmax(0,2fr) 96px minmax(0,1.4fr) 120px 28px;min-height:36px"><span>Show</span><span>Airs</span><span>Release</span><span>Probe</span><span></span></div>
 <sc-for list="{{ rows }}" as="s" hint-placeholder-count="3">
-<div class="{{ s.cls }}" onClick="{{ s.select }}" style="grid-template-columns:minmax(0,2fr) 96px minmax(0,1.4fr) 120px 28px">
+<div class="{{ s.cls }}" onClick="{{ s.select }}" onKeyDown="{{ s.key }}" tabIndex="0" aria-current="{{ s.on }}" style="grid-template-columns:minmax(0,2fr) 96px minmax(0,1.4fr) 120px 28px">
 <div style="min-width:0"><div class="clip" style="font-weight:500">{{ s.en }}</div><div class="clip small muted">{{ s.romaji }}</div></div>
 <span class="small">{{ s.airs }}</span>
 <span class="clip small">{{ s.release }}</span>
@@ -370,7 +370,7 @@
 
 <sc-if value="{{ hasDialog }}" hint-placeholder-val="{{ false }}">
 <div class="backdrop">
-<div class="dialog" role="dialog" aria-modal="true">
+<div class="dialog" role="dialog" aria-modal="true" aria-label="Remove {{ dlg.title }}">
 <div class="dialog-head">Remove {{ dlg.title }}</div>
 <div class="dialog-body">
 <div class="field"><label>Set its AniList status to</label>
@@ -380,7 +380,7 @@
 <div class="small">{{ dlg.summary }}</div>
 <sc-if value="{{ dlg.hasError }}" hint-placeholder-val="{{ false }}"><div class="small" style="color:var(--negative);font-weight:500">{{ dlg.error }}</div></sc-if>
 </div>
-<div class="dialog-foot"><button class="btn btn-ghost" onClick="{{ closeDialog }}">Cancel</button><button class="btn btn-danger" onClick="{{ dlg.confirm }}" disabled="{{ dlg.busy }}">{{ dlg.confirmLabel }}</button></div>
+<div class="dialog-foot"><button class="btn btn-ghost" onClick="{{ closeDialog }}" disabled="{{ dlg.busy }}">Cancel</button><button class="btn btn-danger" onClick="{{ dlg.confirm }}" disabled="{{ dlg.busy }}">{{ dlg.confirmLabel }}</button></div>
 </div>
 </div>
 </sc-if>
@@ -397,7 +397,7 @@ const LIST_LABELS = { CURRENT: 'Watching', PLANNING: 'Planning', COMPLETED: 'Com
 const SCORE = { POINT_100: [100, 1, '100-point'], POINT_10_DECIMAL: [10, 0.1, '10-point decimal'], POINT_10: [10, 1, '10-point'], POINT_5: [5, 1, '5-star'], POINT_3: [3, 1, '3-smiley'] };
 const KIND = { native: 'qBittorrent (desktop)', nox: 'qbittorrent-nox (headless)', flatpak: 'qBittorrent (Flatpak)', windows: 'qBittorrent for Windows' };
 const pad = (n, total) => String(n).padStart(total > 99 ? 3 : 2, '0');
-const hm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const hm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });  // hour12: false shows 24:05 in some locales
 const md = t => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 const airs = t => t ? new Date(t).toLocaleDateString([], { weekday: 'short' }) + ' ' + hm(t) : '—';
 const until = ms => { if (ms <= 0) return 'now'; const d = Math.floor(ms / DAY), h = Math.floor(ms % DAY / HOUR), m = Math.floor(ms % HOUR / 6e4); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
@@ -409,7 +409,8 @@ const mb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + 
 // mirrors files.sanitize (Windows-safe on every OS)
 const sanitize = s => { s = (s || '').replace(/\s*:\s+/g, ' - ').replace(/:/g, '').replace(/"/g, "'").replace(/</g, '(').replace(/>/g, ')').replace(/\|/g, '-').replace(/[?*]/g, '');
   s = s.replace(/[\/\\\x00-\x1f\x7f]/g, '').replace(/\.{2,}/g, '.').replace(/\s{2,}/g, ' ').trim().replace(/^[. ]+/, '').replace(/[. ]+$/, '');
-  return s.slice(0, 150).replace(/[. ]+$/, '') || 'Untitled'; };
+  s = s.slice(0, 150); while (new TextEncoder().encode(s).length > 200) s = s.slice(0, -1);
+  return s.replace(/[. ]+$/, '') || 'Untitled'; };
 const PAGES = ['watching', 'library', 'discover', 'mylist', 'activity', 'settings', 'setup'];
 const FORMATS = { TV: 'TV', TV_SHORT: 'TV short', MOVIE: 'Movie', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music' };
 const AIRING = { RELEASING: 'Airing', FINISHED: 'Finished', NOT_YET_RELEASED: 'Not yet aired', CANCELLED: 'Cancelled', HIATUS: 'On hiatus' };
@@ -476,89 +477,111 @@ class Component extends DCLogic {
     this.mq = window.matchMedia('(prefers-color-scheme: dark)');
     this.mqFn = () => this.applyTheme();
     this.mq.addEventListener?.('change', this.mqFn);
+    this.seq = this.floor = 0; this.applied = {};
+    this.keyFn = e => { if (e.key === 'Escape' && this.state.dialog) this.closeDialog(); };
+    document.addEventListener('keydown', this.keyFn);
+    this.visFn = () => { if (!document.hidden && this.state.ready) this.load(); };  // nothing was polled while hidden
+    document.addEventListener('visibilitychange', this.visFn);
     this.load();
     this.tick = setInterval(() => this.setState({ now: Date.now() }), 30000);
     this.ticks = 0;
     this.poll = setInterval(() => {  // setup page re-checks every 3 s (e.g. "has qBittorrent closed?"), the rest every 15 s
-      if (this.state.page === 'setup' && this.state.live) this.loadSetup();
-      if (++this.ticks % 5 === 0 && (this.state.live || this.state.health.down)) this.load(true);
+      if (document.hidden) return;
+      if (this.state.page === 'setup' && this.state.live && !this.state.health.down) this.loadSetup();
+      if (++this.ticks % 5 === 0 && (this.state.live || this.state.health.down)) this.load();
     }, 3000);
   }
-  componentWillUnmount() { clearInterval(this.tick); clearInterval(this.poll); clearTimeout(this.toastT); this.mq?.removeEventListener?.('change', this.mqFn); }
+  componentWillUnmount() { clearInterval(this.tick); clearInterval(this.poll); clearTimeout(this.toastT); this.mq?.removeEventListener?.('change', this.mqFn);
+    document.removeEventListener('keydown', this.keyFn); document.removeEventListener('visibilitychange', this.visFn); }
   applyTheme(t) {  // Plum: Light unless asked; "system" follows the OS
-    t = t || this.state.sDraft.theme || this.state.settings.theme || 'light';
+    t = t || this.st().theme || 'light';
     document.documentElement.dataset.theme = t === 'system' ? (this.mq?.matches ? 'dark' : 'light') : t;
   }
   toggleTheme() {
     const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     this.applyTheme(theme);
-    this.setState(s => ({ settings: { ...s.settings, theme }, sDraft: { ...s.sDraft, theme } }));
+    this.setState(s => { const { theme: _, ...sDraft } = s.sDraft; return { settings: { ...s.settings, theme }, sDraft }; });
     if (this.state.live) this.api('PATCH', '/api/settings', { theme }).catch(e => this.say('Failed: ' + e.message));
   }
 
   token() { return window.ANIDASH_TOKEN || document.querySelector('meta[name="anidash-token"]')?.content || ''; }
   async api(method, path, body, timeout) {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout || (method === 'GET' ? 15000 : 30000));
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout || (method === 'GET' ? 15000 : 30000)), write = method !== 'GET';
+    if (write) this.floor = this.seq;  // what a poll read before or during a change is out of date
     try {
       const r = await fetch(path, { method, signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Anidash-Token': this.token() }, body: body ? JSON.stringify(body) : undefined });
       const ct = r.headers.get('content-type') || '';
       if (!r.ok) {
         let m = r.status + ''; try { m = (await r.json()).detail || m; } catch (e) {}
-        if (r.status === 403 && /token/.test(m) && !sessionStorage.getItem('anidash-reloaded')) { sessionStorage.setItem('anidash-reloaded', '1'); location.reload(); }
-        throw new Error(m);
+        if (Array.isArray(m)) m = m.map(x => [(x.loc || []).at(-1), x.msg].filter(Boolean).join(': ')).join('; ');  // FastAPI's own validation
+        if (r.status === 403 && /token/.test(m) && !sessionStorage.getItem('anidash-reloaded')) {  // anidash was restarted: this page has the old token
+          sessionStorage.setItem('anidash-reloaded', '1'); sessionStorage.setItem('anidash-note', 'anidash was restarted, so that did not go through. Please do it again.'); location.reload();
+        }
+        throw Object.assign(new Error(m), { status: r.status });
       }
-      sessionStorage.removeItem('anidash-reloaded');
+      if (write) sessionStorage.removeItem('anidash-reloaded');
       if (!ct.includes('json')) { if (r.status === 204) return null; throw new Error('not json'); }
       return r.json();
     } catch (e) { if (e.name === 'AbortError') throw new Error('timed out'); throw e; }
-    finally { clearTimeout(t); }
+    finally { clearTimeout(t); if (write) this.floor = this.seq; }
   }
   say(msg) { clearTimeout(this.toastT); this.setState({ toast: msg }); this.toastT = setTimeout(() => this.setState({ toast: '' }), 4000); }
 
-  async load(quiet) {
+  async load() {
+    const seq = ++this.seq;
     let health;
     try { health = await this.api('GET', '/api/health', null, 5000); }
     catch (e) {
-      if (this.state.live) return this.setState({ health: { ...this.state.health, down: true } });
+      if (location.protocol !== 'file:' || this.state.live) return this.setState(s => ({ health: { ...s.health, down: true } }));
       if (this.state.ready) return;
-      const d = demoData();
-      return this.setState({ live: false, ready: true, anime: d.anime, downloads: d.downloads, jobs: d.jobs, events: d.events, settings: d.settings, sDraft: { ...d.settings }, account: d.account, health: d.health, demoCards: d.cards }, () => { this.ensureSel(); this.applyTheme(); });
+      const d = demoData();  // opened as a plain file
+      return this.setState({ live: false, ready: true, anime: d.anime, downloads: d.downloads, jobs: d.jobs, events: d.events, settings: d.settings, account: d.account, health: d.health, demoCards: d.cards }, () => { this.ensureSel(); this.applyTheme(); this.enter(this.state.page); });
     }
-    // each panel loads on its own: one slow AniList call must not blank the whole dashboard
-    const S = this.state, get = (p, k) => this.api('GET', p).catch(() => S[k]);
-    const [anime, downloads, jobs, events, settings, account] = await Promise.all([
-      get('/api/anime', 'anime'), get('/api/downloads', 'downloads'), get('/api/jobs', 'jobs'), get('/api/events?limit=200', 'events'), get('/api/settings', 'settings'), get('/api/account', 'account')]);
-    const first = !this.state.ready || !this.state.live;
-    this.setState(s => ({ live: true, ready: true, health, anime, downloads, jobs, events, settings, account,
-      sDraft: s.sDraft._dirty ? s.sDraft : { ...settings }, page: first && !health.setup_done ? 'setup' : s.page }), () => { if (!quiet || first) this.ensureSel(); this.applyTheme(); });
-    if (first) { if (!health.setup_done) this.loadSetup(); this.checkLib(settings.library_path); }
+    const first = !this.state.ready || !this.state.live, back = !first && this.state.health.down;
+    // A panel takes only answers newer than what it shows: not one overtaken by a later poll, nor one read before a change
+    const fresh = k => { if (seq < (this.applied[k] || 0) || (seq <= this.floor && this.state.ready)) return false; this.applied[k] = seq; return true; };
+    const get = (path, k) => this.api('GET', path).then(v => fresh(k) ? { [k]: v } : {}, () => ({}));  // failed: keep what is shown
+    // the account may wait for AniList: it must not hold up the rest
+    get('/api/account', 'account').then(x => this.setState(x));
+    const parts = await Promise.all([get('/api/anime', 'anime'), get('/api/downloads', 'downloads'), get('/api/jobs', 'jobs'), get('/api/events?limit=200', 'events'), get('/api/settings', 'settings')]);
+    const x = Object.assign({}, ...parts);
+    if (seq === this.seq && seq <= this.floor && this.state.ready) return this.load();  // something was changed meanwhile: read again
+    if (first && !(x.anime && x.settings)) return;  // not usable yet; the next poll tries again
+    this.setState(s => ({ live: true, ready: true, health, ...x, ...(x.settings ? { sDraft: this.unsaved(s.sDraft, x.settings) } : {}), page: first && !health.setup_done ? 'setup' : s.page }),
+      () => { this.ensureSel(); this.applyTheme(); if (first || back) { this.enter(this.state.page); this.checkLib(this.st().library_path); } });
+    const note = first && sessionStorage.getItem('anidash-note');
+    if (note) { sessionStorage.removeItem('anidash-note'); this.say(note); }
   }
   // -- Discover / My list ---------------------------------------------------
   setDisc(patch, reload = true) {
     this.setState(s => ({ disc: { ...s.disc, ...patch } }), () => { if (reload) { clearTimeout(this.discT); this.discT = setTimeout(() => this.loadDiscover(), ('q' in patch || 'year' in patch) ? 400 : 0); } });
   }
   async loadDiscover(more) {
-    const D = this.state.disc, page = more ? D.page + 1 : 1;
+    const D = this.state.disc;
     if (!this.state.live) {
       const q = D.q.toLowerCase(), items = (this.state.demoCards || []).filter(c => !q || (c.en + c.romaji).toLowerCase().includes(q)).filter(c => (!D.format || c.format === D.format) && (!D.status || c.status === D.status) && (!D.genre || c.genres.includes(D.genre)));
       return this.setState(s => ({ disc: { ...s.disc, items, page: 1, hasNext: false }, genres: s.genres.length ? s.genres : ['Action', 'Adventure', 'Drama', 'Fantasy', 'Romance', 'Slice of Life'] }));
     }
-    const p = new URLSearchParams({ q: D.q, page, sort: D.sort });
+    const p = new URLSearchParams({ q: D.q, sort: D.sort });
     for (const k of ['format', 'status', 'season', 'year', 'genre']) if (D[k]) p.set(k, D[k]);
+    const query = p.toString(), page = more && query === this.discQuery ? D.page + 1 : 1;  // filters changed since: start over
+    p.set('page', page);
     const key = p.toString();
     this.discKey = key;
     this.setState(s => ({ disc: { ...s.disc, loading: true, err: '' } }));
     try {
       const r = await this.api('GET', '/api/discover?' + key, null, 60000);
       if (this.discKey !== key) return;  // a newer search replaced this one
-      this.setState(s => ({ disc: { ...s.disc, items: more ? [...(s.disc.items || []), ...r.items] : r.items, page, hasNext: r.has_next, loading: false } }));
-    } catch (e) { if (this.discKey === key) this.setState(s => ({ disc: { ...s.disc, loading: false, err: e.message, items: s.disc.items || [] } })); }
+      this.discQuery = query;
+      const old = page > 1 ? this.state.disc.items || [] : [], have = new Set(old.map(c => c.id));  // the order can shift between two pages
+      this.setState(s => ({ disc: { ...s.disc, items: [...old, ...r.items.filter(c => !have.has(c.id))], page, hasNext: r.has_next, loading: false } }));
+    } catch (e) { if (this.discKey === key) this.setState(s => ({ disc: { ...s.disc, loading: false, err: e.message } })); }
   }
   async loadMylist(refresh) {
     if (!this.state.live) return this.setState(s => ({ my: { ...s.my, items: s.demoCards || [] } }));
     this.setState(s => ({ my: { ...s.my, loading: true, err: '' } }));
     try { const items = await this.api('GET', '/api/mylist' + (refresh ? '?refresh=true' : ''), null, 90000); this.setState(s => ({ my: { ...s.my, items, loading: false } })); }
-    catch (e) { this.setState(s => ({ my: { ...s.my, loading: false, err: e.message, items: s.my.items || [] } })); }
+    catch (e) { this.setState(s => ({ my: { ...s.my, loading: false, err: e.message } })); }
   }
   async loadGenres() {
     if (!this.state.live) return;
@@ -615,15 +638,17 @@ class Component extends DCLogic {
       setQ: e => { const v = e.target.value; if (disc) this.setDisc({ q: v }); else this.setState(s => ({ my: { ...s.my, q: v } })); },
       filters, hasYear: true, year: D.year, setYear: set('year'), cards, loading: D.loading,
       hasMore: disc && D.hasNext, more: () => this.loadDiscover(true),
-      summary: D.loading ? (disc ? 'Searching AniList…' : 'Loading your list from AniList…') : D.err ? 'AniList: ' + D.err : disc ? `${cards.length} shows${D.hasNext ? ' · more below' : ''}` : `${cards.length} of ${total} entries${cards.length === 300 ? ' (first 300 shown; narrow the filters)' : ''}`,
-      isEmpty: !D.loading && D.items !== null && cards.length === 0, emptyIcon: disc ? 'i-discover' : 'i-mylist',
+      summary: D.loading ? (disc ? 'Searching AniList…' : 'Loading your list from AniList…') : D.err ? `AniList: ${D.err}${D.items ? ' (showing the last answer)' : ''}` : D.items === null ? '' : disc ? `${cards.length} shows${D.hasNext ? ' · more below' : ''}` : `${cards.length} of ${total} entries${cards.length === 300 ? ' (first 300 shown; narrow the filters)' : ''}`,
+      isEmpty: !D.loading && !D.err && D.items !== null && cards.length === 0, emptyIcon: disc ? 'i-discover' : 'i-mylist',
       emptyText: disc ? 'Nothing matches. Try fewer filters.' : total ? 'No entries match these filters.' : 'Your AniList anime list is empty.' };
   }
   checkLib(path) {  // classification under the folder pickers (debounced while typing)
     clearTimeout(this.libT);
     if (!this.state.live) return;
+    const n = this.libN = (this.libN || 0) + 1;
     this.libT = setTimeout(async () => {
-      try { const lib = await this.api('GET', '/api/storage?path=' + encodeURIComponent(path || '')); this.setState({ lib, libAck: false }); } catch (e) { this.setState({ lib: null }); }
+      let lib = null; try { lib = await this.api('GET', '/api/storage?path=' + encodeURIComponent(path || '')); } catch (e) {}
+      if (n === this.libN) this.setState({ lib, libAck: false });  // else: an answer about a path that was changed since
     }, 400);
   }
   libAckPayload() { const S = this.state; return S.lib?.needs_ack && S.libAck ? { library_ack: S.lib.path } : {}; }
@@ -637,7 +662,7 @@ class Component extends DCLogic {
   async loadIfaces() {
     try { const ifaces = await this.api('GET', '/api/engine/interfaces'); this.setState({ ifaces, ifaceSel: ifaces.current || '' }); } catch (e) { this.setState({ ifaces: null }); }
   }
-  ensureSel() { const a = this.state.anime; if (!a.find(x => x.id === this.state.selId)) this.select(a[0]?.id ?? null); }
+  ensureSel() { const a = this.state.anime, on = a.find(x => x.id === this.state.selId); if (!on || !this.state.draft) this.select((on || a[0])?.id ?? null); }
   select(id) {
     const a = this.state.anime.find(x => x.id === id);
     this.setState({ selId: id, draft: a ? { alias: a.alias, display: a.display, offset: a.offset, trusted: a.trusted, g0: a.prefs[0]?.group || '', r0: String(a.prefs[0]?.res || 1080), g1: a.prefs[1]?.group || '—', r1: String(a.prefs[1]?.res || 1080) } : null });
@@ -655,15 +680,15 @@ class Component extends DCLogic {
   patchLocal(id, fn) { this.setState(s => ({ anime: s.anime.map(a => a.id === id ? fn(a) : a) })); }
 
   async run(liveFn, demoFn, msg) {
-    try { if (this.state.live) { await liveFn(); await this.load(true); } else demoFn && demoFn(); if (msg) this.say(msg); return true; }
-    catch (e) { this.say('Failed: ' + e.message); return false; }
+    try { if (this.state.live) { await liveFn(); await this.load(); } else demoFn && demoFn(); if (msg) this.say(msg); return true; }
+    catch (e) { this.say('Failed: ' + e.message); if (e.status === 404 || e.status === 409) this.load(); return false; }  // 404/409: this page was out of date
   }
 
-  go(page) {
-    history.replaceState(null, '', '#' + page); this.setState({ page });
+  go(page) { history.replaceState(null, '', '#' + page); this.setState({ page }); if (this.state.ready) this.enter(page); }
+  enter(page) {  // also after (re)connecting: the page in the address opens before the service answers
     if (page === 'setup') this.loadSetup();
-    if (page === 'discover' && !this.state.disc.items) this.loadDiscover();
-    if (page === 'mylist' && !this.state.my.items) this.loadMylist();
+    if (page === 'discover' && (!this.state.disc.items || this.state.disc.err) && !this.state.disc.loading) this.loadDiscover();
+    if (page === 'mylist' && (!this.state.my.items || this.state.my.err) && !this.state.my.loading) this.loadMylist();
     if ((page === 'discover' || page === 'mylist') && !this.state.genres.length) this.loadGenres();
     if (page === 'settings' && this.state.live && !this.state.ifaces) this.loadIfaces();
     if (page === 'settings' && this.state.live) { this.loadPlayers(); this.api('GET', '/api/update').then(upd => this.setState({ upd })).catch(() => {}); }
@@ -675,10 +700,23 @@ class Component extends DCLogic {
   }
   async probe(id) {
     this.setState(s => ({ probing: { ...s.probing, [id]: true } }));
-    await this.run(() => this.api('POST', `/api/anime/${id}/probe`), () => this.patchLocal(id, a => ({ ...a, probe: a.probe || { SubsPlease: [480, 720, 1080], 'Erai-raws': [480, 720, 1080] } })));
+    await this.run(() => this.api('POST', `/api/anime/${id}/probe`, null, 60000), () => this.patchLocal(id, a => ({ ...a, probe: a.probe || { SubsPlease: [480, 720, 1080], 'Erai-raws': [480, 720, 1080] } })));
     this.setState(s => ({ probing: { ...s.probing, [id]: false } }));
   }
-  async probeAll() { this.say(`Probing ${this.state.anime.length} shows…`); for (const a of this.state.anime) await this.probe(a.id); this.say('Probe finished for ' + this.state.anime.length + ' shows'); }
+  async probeAll() {
+    const ids = this.state.anime.map(a => a.id); let ok = 0, why = '';
+    if (!this.state.live) { for (const id of ids) await this.probe(id); return this.say(`Probe finished for ${ids.length} shows`); }
+    if (this.probingAll) return;
+    this.probingAll = true; this.say(`Probing ${ids.length} shows…`);
+    for (const id of ids) {
+      this.setState(s => ({ probing: { ...s.probing, [id]: true } }));
+      try { const probe = await this.api('POST', `/api/anime/${id}/probe`, null, 60000); ok++; this.patchLocal(id, a => ({ ...a, probe })); }
+      catch (e) { why = e.message; if (e.status === 503) break; }  // Nyaa is blocked or limiting us: the rest would fail too
+      finally { this.setState(s => ({ probing: { ...s.probing, [id]: false } })); }
+    }
+    this.probingAll = false; this.load();
+    this.say(ok === ids.length ? `Probe finished for ${ok} shows` : `Probed ${ok} of ${ids.length} shows: ${why}`);
+  }
   syncAniList() {  // one button: re-read the Watching list and schedules, then resend failed progress pushes
     this.runJob('sync_schedule', 'Sync AniList');
     if (this.state.live) this.api('POST', '/api/jobs/retry_sync/run').catch(() => {});
@@ -686,19 +724,32 @@ class Component extends DCLogic {
   openLibrary() { this.run(() => this.api('POST', '/api/library/open'), null, 'Opening your library folder…'); }
   saveDraft() {
     const d = this.state.draft, id = this.state.selId;
+    if (!d.display.trim() || !d.alias.trim()) return this.say('The search alias and the display title can\'t be empty.');
     const prefs = d.g0 ? [{ group: d.g0, res: +d.r0 }] : []; if (d.g0 && d.g1 && d.g1 !== '—') prefs.push({ group: d.g1, res: +d.r1 });
     const body = { alias: d.alias.trim(), display: sanitize(d.display), offset: parseInt(d.offset, 10) || 0, trusted: !!d.trusted, prefs };
-    this.run(() => this.api('PATCH', `/api/anime/${id}`, body), () => this.patchLocal(id, a => ({ ...a, ...body })), 'Saved').then(() => this.select(id));
+    this.run(() => this.api('PATCH', `/api/anime/${id}`, body), () => this.patchLocal(id, a => ({ ...a, ...body })), 'Saved').then(ok => { if (ok && this.state.selId === id && this.state.draft === d) this.select(id); });  // else keep what was typed since
   }
-  openRemove(a) { this.setState({ dialog: { id: a.id, status: 'COMPLETED', score: '', busy: false, error: '' } }); }
+  openRemove(a) {
+    this.opener = document.activeElement;
+    this.setState({ dialog: { id: a.id, title: a.en, status: 'COMPLETED', score: '', busy: false, error: '' } }, () => document.querySelector('.dialog button')?.focus());
+  }
+  closeDialog() { if (!this.state.dialog?.busy) this.setState({ dialog: null }, () => this.opener?.isConnected && this.opener.focus()); }
+  setDlg(x) { this.setState(s => s.dialog && !s.dialog.busy ? { dialog: { ...s.dialog, ...x } } : {}); }
   async confirmRemove() {
-    const dl = this.state.dialog, a = this.state.anime.find(x => x.id === dl.id);
+    const dl = this.state.dialog;
+    if (dl.busy) return;
     this.setState({ dialog: { ...dl, busy: true, error: '' } });
     try {
-      if (this.state.live) { await this.api('DELETE', `/api/anime/${dl.id}`, { status: dl.status, score: dl.score === '' ? null : +dl.score }); await this.load(true); }
-      else this.setState(s => ({ anime: s.anime.filter(x => x.id !== dl.id) }));
-      this.setState({ dialog: null }, () => this.ensureSel()); this.say(`Removed ${a.en} · files moved to Trash`);
-    } catch (e) { this.setState({ dialog: { ...dl, busy: false, error: 'AniList update failed, nothing was deleted: ' + e.message } }); }
+      let kept = [];
+      if (this.state.live) { kept = (await this.api('DELETE', `/api/anime/${dl.id}`, { status: dl.status, score: dl.score === '' ? null : +dl.score }, 120000)).kept || []; this.load(); }
+      const mark = items => items && items.map(c => c.id === dl.id ? { ...c, tracked: false, list_status: dl.status } : c);
+      this.setState(s => ({ dialog: null, anime: s.anime.filter(x => x.id !== dl.id), disc: { ...s.disc, items: mark(s.disc.items) }, my: { ...s.my, items: mark(s.my.items) } }), () => this.ensureSel());
+      this.say(kept.length ? `Removed ${dl.title} · some files are still in ${kept.join(', ')}` : `Removed ${dl.title} · files moved to Trash`);
+    } catch (e) {
+      const error = e.status ? 'Nothing was deleted: ' + e.message : 'No answer from anidash, so it may still be working on this. Check the list in a minute before you try again.';
+      this.setState({ dialog: { ...dl, busy: false, error } });
+      if (!e.status) this.load();
+    }
   }
   async play(id, n) {
     if (!this.state.live) return this.say('Opening in VLC… (demo)');
@@ -714,7 +765,7 @@ class Component extends DCLogic {
   async checkUpdates() {
     if (!this.state.live) return this.say('Up to date (demo)');
     this.say('Checking GitHub…');
-    try { const u = await this.api('POST', '/api/update/check'); this.setState({ upd: u }); await this.load(true); this.say(u.available ? `anidash ${u.available.version} is available` : 'anidash is up to date'); }
+    try { const u = await this.api('POST', '/api/update/check'); this.setState({ upd: u }); await this.load(); this.say(u.available ? `anidash ${u.available.version} is available` : 'anidash is up to date'); }
     catch (e) { this.say('Failed: ' + e.message); }
   }
   async installUpdate() {
@@ -749,20 +800,36 @@ class Component extends DCLogic {
       await new Promise(r => setTimeout(r, 2000));
       let j; try { j = (await this.api('GET', '/api/jobs')).find(x => x.name === name); } catch (e) { continue; }
       if (!j || j.running || !(j.finished >= since)) continue;
-      await this.load(true);
+      await this.load();
       return this.say(j.error ? `${label} failed: ${j.error}` : `Finished ${label}`);
     }
   }
-  openExternal(url) { const w = window.pywebview?.api; if (w?.open_url) w.open_url(url); else window.open(url, '_blank', 'noopener'); }
+  openExternal(url) { const w = window.pywebview?.api; if (!w?.open_url) return void window.open(url, '_blank', 'noopener');
+    Promise.resolve(w.open_url(url)).then(ok => { if (ok === false) this.say('Not opened: anidash opens only https links and the addresses in your settings.'); }, () => {}); }
 
   // -- settings -------------------------------------------------------------
-  draftPayload() { const { _dirty, ...body } = this.state.sDraft; return body; }
-  saveSettings() {
-    const body = { ...this.draftPayload(), ...this.libAckPayload() };
-    const engineChanged = body.engine !== this.state.settings.engine;
-    this.run(() => this.api('PATCH', '/api/settings', body), () => this.setState({ settings: body }), 'Settings saved')
-      .then(ok => { if (!ok) return; this.setState(s => ({ sDraft: { ...s.settings } })); this.checkLib(this.state.settings.library_path); if (engineChanged && this.state.live) { this.setState({ ifaces: null }); this.loadIfaces(); } });
+  // sDraft holds only edited fields, so a save never sends back stale values of the others
+  st() { return { ...this.state.settings, ...this.state.sDraft }; }
+  unsaved(draft, settings, sent = {}) {  // the edits still to save: not those just sent (unless edited since), nor any that match
+    return Object.fromEntries(Object.entries(draft).filter(([k, v]) => String(v) !== String(settings[k] ?? '') && !(k in sent && sent[k] === v)));
   }
+  edit(k, v) { this.setState(s => ({ sDraft: this.unsaved({ ...s.sDraft, [k]: v }, s.settings) })); }
+  discardSettings() { this.setState({ sDraft: {}, libAck: false }, () => { this.applyTheme(); this.checkLib(this.state.settings.library_path); }); }
+  async patchSettings(body) {  // -> what the server made of it
+    const settings = await this.api('PATCH', '/api/settings', body);
+    this.setState(s => ({ settings, sDraft: this.unsaved(s.sDraft, settings, body) }));
+  }
+  saveSettings() {
+    const sent = this.state.sDraft, body = { ...sent, ...this.libAckPayload() };
+    this.run(() => this.patchSettings(body), () => this.setState(s => ({ settings: { ...s.settings, ...body }, sDraft: {} })), 'Settings saved')
+      .then(ok => {
+        if (!ok) return;
+        this.applyTheme();
+        if ('library_path' in body || 'library_ack' in body) this.checkLib(this.st().library_path);
+        if ('engine' in body && this.state.live) { this.setState({ ifaces: null }); this.loadIfaces(); }
+      });
+  }
+  useLibrary() { this.run(() => this.patchSettings({ library_path: this.state.settings.library_path, library_confirm: true }), null, 'Library folder confirmed · downloads resume'); }
   authorizeUrl() {
     const id = this.state.setup?.anilist?.client_id || this.state.account?.client_id;
     return id ? `https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(id)}&response_type=token` : null;
@@ -782,21 +849,21 @@ class Component extends DCLogic {
       token = window.prompt('Approve anidash on AniList, then paste the token it shows:');
     }
     if (!token || !token.trim()) return;
-    try { const r = await this.api('POST', '/api/account/token', { token: token.trim(), expires_in }); this.say('AniList connected as @' + r.user); await this.load(true); this.loadSetup(); }
+    try { const r = await this.api('POST', '/api/account/token', { token: token.trim(), expires_in }); this.say('AniList connected as @' + r.user); await this.load(); this.loadSetup(); }
     catch (e) { this.say('Failed: ' + e.message); }
   }
   async saveCid() {
-    try { await this.api('PATCH', '/api/settings', { anilist_client_id: this.state.cid.trim() }); await this.loadSetup(); await this.load(true); this.say('Client ID saved'); }
+    try { await this.patchSettings({ anilist_client_id: this.state.cid.trim() }); await this.loadSetup(); await this.load(); this.say('Client ID saved'); }
     catch (e) { this.say('Failed: ' + e.message); }
   }
   async testQbit() {
     this.setState({ qbit: 'Testing…', qbMsg: 'Testing…' });
     if (!this.state.live) return this.setState({ qbit: '✓ Connected · v5.1.2 (demo)' });
-    const d = this.state.sDraft;
+    const d = this.st();
     try {
       const r = await this.api('POST', '/api/settings/test-qbit', { url: d.qbit_url, username: d.qbit_username, password: this.state.qbitPw || null });
       this.setState({ qbit: '✓ Connected · v' + r.version, qbMsg: '✓ Connected · qBittorrent ' + r.version, qbitPw: '' });
-      this.loadSetup(); this.loadIfaces(); this.load(true);
+      this.loadSetup(); this.loadIfaces(); this.load();
     } catch (e) { this.setState({ qbit: '✕ ' + e.message, qbMsg: '✕ ' + e.message }); }
   }
   async qbitAuto(index) {
@@ -816,33 +883,33 @@ class Component extends DCLogic {
   async setEngine(engine) {
     if (!this.state.live) return this.setState(s => ({ setup: { ...s.setup, downloads: { ...s.setup.downloads, engine } } }));
     this.setState({ setupBusy: true, qbMsg: '' });
-    try { await this.api('POST', '/api/setup/engine', { engine }); this.setState({ ifaces: null }); await this.loadSetup(); await this.load(true); this.loadIfaces(); }
+    try { await this.api('POST', '/api/setup/engine', { engine }); this.setState({ ifaces: null }); await this.loadSetup(); await this.load(); this.loadIfaces(); }
     catch (e) { this.say('Failed: ' + e.message); }
     finally { this.setState({ setupBusy: false }); }
   }
   async finishSetup() {
-    const d = this.draftPayload();
+    const d = this.st();
     try {
-      await this.api('PATCH', '/api/settings', { library_path: d.library_path, backlog: !!d.backlog, autostart: !!d.autostart, ...this.libAckPayload() });
+      await this.patchSettings({ library_path: d.library_path, backlog: !!d.backlog, autostart: !!d.autostart, ...this.libAckPayload() });
       await this.api('POST', '/api/setup/finish');
       this.setState({ page: 'watching' }); history.replaceState(null, '', '#watching');
-      await this.load(true); this.say('All set · importing your AniList Watching list…');
+      await this.load(); this.say('All set · importing your AniList Watching list…');
     } catch (e) { this.say('Failed: ' + e.message); }
   }
   dismissWebview() { this.run(() => this.api('POST', '/api/ui/no-webview/dismiss'), () => this.setState(s => ({ health: { ...s.health, no_webview: false } })), ''); }
   async togglePause() {
     if (!this.state.live) return;
-    try { await this.api('POST', '/api/app/pause', { paused: !this.state.health.paused }); await this.load(true); } catch (e) { this.say('Failed: ' + e.message); }
+    try { await this.api('POST', '/api/app/pause', { paused: !this.state.health.paused }); await this.load(); } catch (e) { this.say('Failed: ' + e.message); }
   }
   async quitApp() {
     if (!this.state.live || !window.confirm('Quit anidash? Nothing is checked or downloaded until you start it again.')) return;
-    try { await this.api('POST', '/api/app/quit'); } catch (e) {}
-    this.setState({ live: false, health: { ...this.state.health, down: true } });
+    try { await this.api('POST', '/api/app/quit'); } catch (e) { if (e.status) return this.say('Failed: ' + e.message); }
+    this.setState(s => ({ health: { ...s.health, down: true } }));
     setTimeout(() => window.close(), 300);
   }
 
   renderVals() {
-    const S = this.state, now = S.now, sel = S.anime.find(a => a.id === S.selId), d = S.draft || {}, H = S.health || {};
+    const S = this.state, st = this.st(), now = S.now, sel = S.anime.find(a => a.id === S.selId), d = S.draft || {}, H = S.health || {};
     const errors = S.events.filter(e => e.level === 'error' && now - e.ts < DAY).length;
     const ext = { anilist: 'https://anilist.co/home', qbit: S.settings.qbit_url || 'http://127.0.0.1:8080', nyaa: S.settings.nyaa_base || 'https://nyaa.si' };
     const usesQbit = S.settings.engine === 'qbittorrent';
@@ -855,24 +922,24 @@ class Component extends DCLogic {
       activity: [['Poll releases', 'i-search', () => this.runJob('poll_releases', 'Poll releases')], ['Sync AniList', 'i-sync', () => this.syncAniList()]] }[S.page] || [];
     const links = [['anilist', 'AniList'], ...(usesQbit ? [['qbit', 'qBittorrent']] : []), ['nyaa', 'Nyaa']].map(([k, label]) => ({ label, go: () => this.openExternal(ext[k]) }));
     const poll = S.jobs.find(j => j.name === 'poll_releases');
-    const statusText = !S.ready ? 'Connecting…' : H.down ? 'Service not reachable' : !S.live ? 'Demo data · service not reachable' : H.paused ? 'Paused' : `Running${poll?.next ? ' · next check ' + hm(poll.next) : ''}`;
+    const statusText = H.down ? 'Service not reachable' : !S.ready ? 'Connecting…' : !S.live ? 'Demo data · service not reachable' : H.paused ? 'Paused' : `Running${poll?.next ? ' · next check ' + hm(poll.next) : ''}`;
     const LIBKIND = { local: 'Local disk', removable: 'Removable drive', network: 'Network folder', cloud: 'Cloud-synced folder' };
     const L = S.lib, libKind = !L ? '' : `${LIBKIND[L.kind] || L.kind}${L.cloud_provider ? ' · ' + L.cloud_provider : L.fs_type ? ' · ' + L.fs_type : ''}`
       + (L.free_bytes != null ? ` · ${mb(L.free_bytes)} free` : '') + (L.has_os_trash ? '' : ' · deleted episodes go to .anidash-trash in the library') + (L.exists ? '' : ' · will be created');
     const PL = S.players, found = Object.fromEntries((PL?.players || []).map(p => [p.key, p]));
     const autoLabel = PL ? (PL.auto === 'default' ? 'your default player' : found[PL.auto].label) : '';
     const playerOpts = [{ v: 'auto', label: 'Auto (recommended)' + (PL ? ` · ${autoLabel}` : ''), off: false }, { v: 'default', label: 'System default player', off: false },
-      ...['vlc', 'mpv', 'mpc-hc', 'mpc-be'].map(k => ({ v: k, label: ({ vlc: 'VLC', mpv: 'mpv', 'mpc-hc': 'MPC-HC', 'mpc-be': 'MPC-BE' })[k] + (PL && !found[k]?.path ? ' (not found)' : ''), off: !!PL && !found[k]?.path && S.sDraft.player !== k })),
+      ...['vlc', 'mpv', 'mpc-hc', 'mpc-be'].map(k => ({ v: k, label: ({ vlc: 'VLC', mpv: 'mpv', 'mpc-hc': 'MPC-HC', 'mpc-be': 'MPC-BE' })[k] + (PL && !found[k]?.path ? ' (not found)' : ''), off: !!PL && !found[k]?.path && st.player !== k })),
       { v: 'custom', label: 'Custom…', off: false }];
     const playerList = !PL ? [{ text: S.live ? 'Looking…' : 'VLC · /usr/bin/vlc (demo)', color: 'var(--fg)' }]
       : PL.players.map(p => ({ text: p.path ? `${p.label} · ${p.path}` : `${p.label} · not found`, color: p.path ? 'var(--fg)' : 'var(--fg-muted)' }));
-    const playerNote = S.sDraft.player === 'auto' ? 'Auto uses the first of VLC, mpv, MPC-HC, MPC-BE that is installed, else your default player.'
-      : S.sDraft.player === 'default' ? "Your system's default video player. On Windows its subtitle rendering is poor; VLC or mpv is better." : '';
+    const playerNote = st.player === 'auto' ? 'Auto uses the first of VLC, mpv, MPC-HC, MPC-BE that is installed, else your default player.'
+      : st.player === 'default' ? "Your system's default video player. On Windows its subtitle rendering is poor; VLC or mpv is better." : '';
     let banner = null;
-    if (S.live && H.library_problem) banner = { tag: 'Library unavailable', text: H.library_problem };
+    if (H.down) banner = { tag: 'Offline', text: 'anidash is not running or not answering. Start it from your app menu; this page reconnects by itself.' };
+    else if (S.live && H.library_problem) banner = { tag: H.library_moved ? 'Library changed' : 'Library unavailable', text: H.library_problem, ...(H.library_moved ? { act: 'Use this folder', fn: () => this.useLibrary() } : {}) };
     else if (S.live && H.v1_conflict) banner = { tag: 'v1 still running', text: 'The old anidash v1 service is still active, so automation is paused to avoid duplicate downloads. Run: systemctl --user disable --now anidash.service anidash-kick.timer — then restart anidash.' };
     else if (S.live && H.paused) banner = { tag: 'Paused', text: 'Automation is paused. Nothing is searched or downloaded until you resume.', act: 'Resume', fn: () => this.togglePause() };
-    else if (S.live && H.down) banner = { tag: 'Offline', text: 'anidash is not running. Start it from your app menu.' };
     else if (S.live && H.update) banner = H.update.how.kind === 'installer'
       ? { tag: `Update ${H.update.version}`, text: `anidash ${H.update.version} is available (you have ${H.version}). Updating downloads the installer from GitHub, checks it against the release checksums, installs it and restarts anidash.`,
           act: 'Update now', fn: () => this.installUpdate(), act2: 'Not now', fn2: () => this.dismissUpdate() }
@@ -890,8 +957,8 @@ class Component extends DCLogic {
         release: p[0] ? `${p[0].group} ${p[0].res}p → ${p[1] ? p[1].group : '—'}` : 'No group chosen · nothing downloads',
         probe: probing ? 'Probing' : a.probe ? (a.offset ? `${n} · +${a.offset}` : `${n} groups`) : 'Not probed',
         probeCls: probing ? 'badge-info' : a.probe ? 'badge-good' : 'badge-warn', probeIcon: probing ? 'i-wait' : a.probe ? 'i-done' : 'i-warn',
-        cls: on ? 'row click on' : 'row click',
-        select: () => this.select(a.id), remove: e => { e.stopPropagation(); this.openRemove(a); } };
+        cls: on ? 'row click on' : 'row click', on: on ? 'true' : 'false',
+        select: () => this.select(a.id), key: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.select(a.id); } }, remove: e => { e.stopPropagation(); this.openRemove(a); } };
     });
     const probeGroups = sel?.probe ? Object.keys(sel.probe) : [];
     const groupOpts = [...new Set([...probeGroups, ...(sel?.prefs || []).map(p => p.group), d.g0, d.g1].filter(g => g && g !== '—'))];
@@ -905,7 +972,7 @@ class Component extends DCLogic {
       const prog = a.progress ?? a.skip_through ?? 0;  // AniList progress as last seen
       const eps = [...a.episodes].sort((x, y) => y.number - x.number).map(e => {
         const n = pad(e.number, a.total);
-        if (e.state === 'done') return { n, ok: true, canRetry: false, file: (e.file_path || '').split(/[\\/]/).pop(), size: mb(e.size_bytes), date: md(e.downloaded_at), left: Math.max(0, Math.ceil((e.delete_after - now) / DAY)) + ' d left', play: () => this.play(a.id, e.number),
+        if (e.state === 'done') return { n, ok: true, canRetry: false, file: (e.file_path || '').split(/[\\/]/).pop(), size: mb(e.size_bytes), date: e.downloaded_at ? md(e.downloaded_at) : '', left: e.delete_after ? Math.max(0, Math.ceil((e.delete_after - now) / DAY)) + ' d left' : '', play: () => this.play(a.id, e.number),
           isWatched: e.number <= prog, canMark: e.number > prog, mark: () => this.markWatched(a.id, e.number) };
         const inQbit = e.state === 'queued' || e.state === 'downloading', status = qbitStatus(e.qbit_state), pct = Math.floor((e.progress || 0) * 100) + '%';
         const [badge, badgeCls, badgeIcon, detail] = e.state === 'downloading' ? ['Downloading', 'badge-primary', 'i-download', status === 'Downloading' ? '' : status]
@@ -927,8 +994,8 @@ class Component extends DCLogic {
     const levels = [['all', 'All'], ['warn', 'Warn'], ['error', 'Error']].map(([k, label]) => ({ label, pick: () => this.setState({ level: k }), on: S.level === k ? 'true' : 'false' }));
 
     const sf = {}, sfb = {};
-    ['library_path', 'managed_trash_days', 'retention_days', 'fallback_hours', 'poll_minutes', 'give_up_days', 'nyaa_base', 'engine', 'qbit_url', 'qbit_username', 'player', 'player_path', 'player_args', 'update_check', 'anilist_client_id', 'progress_sync', 'theme'].forEach(k => sf[k] = e => { const v = e.target.value; this.setState(s => ({ sDraft: { ...s.sDraft, [k]: v, _dirty: true } })); if (k === 'library_path') this.checkLib(v); if (k === 'theme') this.applyTheme(v); });
-    ['backlog', 'autostart'].forEach(k => sfb[k] = e => { const v = e.target.checked; this.setState(s => ({ sDraft: { ...s.sDraft, [k]: v, _dirty: true } })); });
+    ['library_path', 'managed_trash_days', 'retention_days', 'fallback_hours', 'poll_minutes', 'give_up_days', 'nyaa_base', 'engine', 'qbit_url', 'qbit_username', 'player', 'player_path', 'player_args', 'update_check', 'anilist_client_id', 'progress_sync', 'theme'].forEach(k => sf[k] = e => { const v = e.target.value; this.edit(k, v); if (k === 'library_path') this.checkLib(v); if (k === 'theme') this.applyTheme(v); });
+    ['backlog', 'autostart'].forEach(k => sfb[k] = e => this.edit(k, e.target.checked));
     const ac = S.account || {}, expDays = ac.token_expires ? Math.ceil((ac.token_expires - now) / DAY) : null;
 
     // -- setup wizard -------------------------------------------------------
@@ -961,17 +1028,18 @@ class Component extends DCLogic {
     } : { al: todo, qb: todo, lib: todo, installs: [] };
     const ifs = S.ifaces;
     const ifaceOpts = [{ v: '', label: 'Any interface (no binding)' }, ...((ifs?.list) || []).filter(i => i.value).map(i => ({ v: i.value, label: i.name || i.value }))];
+    if (ifs?.current && !ifaceOpts.some(o => o.v === ifs.current)) ifaceOpts.push({ v: ifs.current, label: ifs.current + ' (down)' });  // else the picker shows "no binding" while the VPN is off
     const ifaceText = !ifs ? (S.settings.engine === 'qbittorrent' ? 'Connect qBittorrent to list interfaces.' : 'Interfaces unavailable.') : ifs.blocked ? '✕ ' + ifs.blocked + '.' : (ifs.current ? `Bound to ${ifs.current}.` : 'Not bound: traffic uses whatever connection is up.') + (ifs.bypass_local_auth ? ' Warning: qBittorrent bypasses authentication for localhost; turn that off in its Web UI options.' : '');
 
     let dlg = null;
     if (S.dialog) {
       const a = S.anime.find(x => x.id === S.dialog.id), [max, step, fl] = SCORE[ac.score_format] || SCORE.POINT_100;
       const files = (a?.episodes || []).filter(e => e.state === 'done'), bytes = files.reduce((t, e) => t + (e.size_bytes || 0), 0);
-      dlg = { title: a?.en, max, step, formatLabel: fl, score: S.dialog.score, busy: S.dialog.busy, hasError: !!S.dialog.error, error: S.dialog.error,
+      dlg = { title: S.dialog.title, max, step, formatLabel: fl, score: S.dialog.score, busy: S.dialog.busy, hasError: !!S.dialog.error, error: S.dialog.error,
         confirmLabel: S.dialog.busy ? 'Updating AniList…' : 'Update & remove',
         summary: `Sets AniList to ${STATUSES.find(s => s[0] === S.dialog.status)[1]}, moves ${files.length} file${files.length === 1 ? '' : 's'}${bytes ? ' (' + mb(bytes) + ')' : ''} to the Trash and removes this show's settings. If AniList fails, nothing is deleted.`,
-        statuses: STATUSES.map(([k, label]) => ({ label, pick: () => this.setState(s => ({ dialog: { ...s.dialog, status: k } })), on: S.dialog.status === k ? 'true' : 'false' })),
-        setScore: e => { const v = e.target.value; this.setState(s => ({ dialog: { ...s.dialog, score: v === '' ? '' : String(Math.min(max, Math.max(0, +v))) } })); },
+        statuses: STATUSES.map(([k, label]) => ({ label, pick: () => this.setDlg({ status: k }), on: S.dialog.status === k ? 'true' : 'false' })),
+        setScore: e => { const v = e.target.value; this.setDlg({ score: v === '' ? '' : String(Math.min(max, Math.max(0, +v))) }); },
         confirm: () => this.confirmRemove() };
     }
 
@@ -1000,12 +1068,12 @@ class Component extends DCLogic {
       levels, log, noLog: S.ready && log.length === 0,
       sections: SECTIONS.map(([k, label, icon]) => ({ label, icon, go: () => this.setState({ sec: k }), current: S.sec === k ? 'page' : 'false' })),
       secGeneral: S.sec === 'general', secLibrary: S.sec === 'library', secDownloads: S.sec === 'downloads', secReleases: S.sec === 'releases', secAniList: S.sec === 'anilist', secAbout: S.sec === 'about',
-      settingsDirty: !!S.sDraft._dirty,
-      st: S.sDraft, sf, sfb, settingsClean: !S.sDraft._dirty, saveSettings: () => this.saveSettings(), resetSettings: () => this.setState(s => ({ sDraft: { ...s.settings } })),
+      settingsDirty: Object.keys(S.sDraft).length > 0 || !!S.libAck,
+      st, sf, sfb, saveSettings: () => this.saveSettings(), resetSettings: () => this.discardSettings(),
       diskText: ac.disk_free ? `${mb(ac.disk_used)} used by anidash · ${mb(ac.disk_free)} free` : '—',
-      playerOpts, playerList, playerNote, isCustomPlayer: S.sDraft.player === 'custom',
-      draftQbit: S.sDraft.engine === 'qbittorrent', libKind, libWarn: S.lib?.warnings || [], libNeedsAck: !!S.lib?.needs_ack, libAck: !!S.libAck,
-      setLibAck: e => this.setState({ libAck: e.target.checked, sDraft: { ...S.sDraft, _dirty: true } }), qbitText: S.qbit, testQbit: () => this.testQbit(), qbitPw: S.qbitPw, setQbitPw: e => this.setState({ qbitPw: e.target.value }),
+      playerOpts, playerList, playerNote, isCustomPlayer: st.player === 'custom',
+      draftQbit: st.engine === 'qbittorrent', libKind, libWarn: S.lib?.warnings || [], libNeedsAck: !!S.lib?.needs_ack, libAck: !!S.libAck,
+      setLibAck: e => this.setState({ libAck: e.target.checked }), qbitText: S.qbit, testQbit: () => this.testQbit(), qbitPw: S.qbitPw, setQbitPw: e => this.setState({ qbitPw: e.target.value }),
       ifaceOpts, ifaceSel: S.ifaceSel, setIface: e => this.setState({ ifaceSel: e.target.value }), applyIface: () => this.applyIface(), ifaceText,
       anilistText: ac.user ? `@${ac.user} · token ${expDays > 14 ? 'expires in ' + expDays + ' d' : expDays > 0 ? 'expires in ' + expDays + ' d — reconnect soon' : 'expired'}` : 'Not connected',
       reconnect: () => this.reconnect(), reconnectLabel: ac.user ? 'Reconnect' : 'Connect',
@@ -1016,7 +1084,7 @@ class Component extends DCLogic {
         : `${S.upd.checked_at ? 'Up to date · last checked ' + new Date(S.upd.checked_at).toLocaleDateString() : 'Not checked yet'}${S.upd.how.command ? ' · update with: ' + S.upd.how.command : ''}`, dirsText: ac.data_dir ? `${ac.data_dir} · logs: ${ac.log_dir}` : '—',
       pauseLabel: H.paused ? 'Resume automation' : 'Pause automation', pauseIcon: H.paused ? 'i-play' : 'i-pause', togglePause: () => this.togglePause(), quitApp: () => this.quitApp(),
       su: suv, finishSetup: () => this.finishSetup(),
-      hasDialog: !!dlg, dlg: dlg || {}, closeDialog: () => this.setState({ dialog: null }),
+      hasDialog: !!dlg, dlg: dlg || {}, closeDialog: () => this.closeDialog(),
       hasToast: !!S.toast, toast: S.toast
     };
   }

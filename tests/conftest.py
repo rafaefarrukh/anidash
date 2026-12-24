@@ -78,4 +78,9 @@ def fake_engine(monkeypatch):
     from anidash import engine
     fe = FakeEngine()
     monkeypatch.setattr(engine, "get", lambda: fe)
+    monkeypatch.setattr(engine, "_closed", False)
+    monkeypatch.setattr(engine, "_held", False)
+    from anidash import api, jobs
+    monkeypatch.setattr(api, "_torrents_at", (0.0, {}))
+    monkeypatch.setattr(jobs, "_row_errors", {})
     return fe

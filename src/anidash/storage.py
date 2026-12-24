@@ -19,7 +19,7 @@ DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE, DRIVE_CDROM, DRIVE_RAMDISK = 2, 3, 4
 def existing(path: Path) -> Path:
     """The path itself or its nearest existing ancestor (a library folder may not exist yet)."""
     p = Path(path).expanduser().absolute()
-    while not p.exists() and p.parent != p:
+    while not os.path.exists(p) and p.parent != p:  # os.path: a dropped sshfs/NFS mount raises from Path.exists()
         p = p.parent
     return p
 
@@ -123,7 +123,8 @@ def _block_removable(source: str) -> bool:
 
 def _classify_linux(p: Path) -> dict:
     s = str(p)
-    best = max((m for m in _mountinfo() if _under(s, m[0])), key=lambda m: len(m[0]), default=("/", "", ""))
+    # the last of several mounts on one folder is the visible one (an automounted NAS sits on top of its autofs)
+    best = max(enumerate(m for m in _mountinfo() if _under(s, m[0])), key=lambda e: (len(e[1][0]), e[0]), default=(0, ("/", "", "")))[1]
     mount, fs, source = best
     if fs in CLOUD_FS:
         return {"kind": "cloud", "cloud_provider": CLOUD_FS[fs], "fs_type": fs, "has_os_trash": False, "mount": mount}
@@ -149,7 +150,7 @@ def classify(path) -> dict:
     except OSError:
         info["free_bytes"] = None
     info["writable"] = os.access(base, os.W_OK)
-    info["exists"] = p.exists()
+    info["exists"] = os.path.exists(p)
     return info
 
 

@@ -29,13 +29,15 @@ Finishing imports the shows on your AniList Watching list.
 
 ## How it decides
 
-- Only preference 1 for the first 24 h after airing, then preference 2 as well. After 7 days with nothing found, the episode is marked failed; **Retry** restarts the clock.
-- A release is accepted only if it's a single `.mkv`/`.mp4` of 50 MB–3 GB, from a trusted uploader when *Trusted only* is on, and its episode number (after the offset) matches.
+- Only preference 1 for the first 24 h after airing, then preference 2 as well. After 7 days with nothing found, the episode is marked failed; **Retry** restarts the clock. If similar titles were found, the log names them: put the right one in *Search alias*.
+- A download that hasn't moved for a day (*Fall back to preference 2 after*, at least 6 h) is swapped for another release, if there is one with seeders.
+- A release is accepted only if it's a single `.mkv`/`.mp4` of 50 MB–3 GB, from a trusted uploader when *Trusted only* is on, its title is the show's (the search alias or an AniList title; season spellings and punctuation don't matter), and its episode number (after the offset) matches.
 - If a v2 appears within 3 days, it replaces v1 (v1 goes to the Trash) and the 30-day clock restarts.
 - **Tracking mid-season:** episodes up to your AniList progress are never downloaded. Aired episodes after it are fetched once (turn this off in Settings → *Already-aired episodes*).
 - Nothing is deleted outright: purge and removal use the Trash / Recycle Bin, and only inside the library folder. On a network share or cloud folder (no Recycle Bin there), files go to a hidden `.anidash-trash` folder in the library instead, emptied after 14 days (Settings; 0 = never).
 - Downloads land in a hidden `.anidash-incoming` folder inside the library and are moved into place when complete, so the library never has half-written files. If a file is in use (you're watching it while it's due for deletion), anidash waits and retries; nothing fails.
 - **Where the library lives matters:** Setup and Settings show whether the folder is on a local disk, a removable drive, a network share or a cloud-synced folder (OneDrive, Dropbox, Google Drive, iCloud). A cloud-synced folder needs an explicit OK, since every episode would be uploaded. If the drive is unplugged or the share isn't mounted, downloads pause with a banner and resume by themselves when it's back.
+- **Changing the library folder:** new episodes go to the new folder. The ones you have stay where they are and still play and expire; you can also move them over yourself.
 - No seeding: a finished torrent is stopped at once and removed as soon as its file is in place.
 - File names are Windows-safe on every OS (`Re:Zero` → `ReZero`, `Title: Sub` → `Title - Sub`), so a library on a partition shared between Linux and Windows works from both.
 

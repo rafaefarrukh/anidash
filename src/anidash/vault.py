@@ -8,7 +8,7 @@ import os
 
 import keyring
 import keyring.backend
-from keyring.errors import KeyringError, NoKeyringError
+from keyring.errors import KeyringError, NoKeyringError, PasswordDeleteError
 
 from . import paths
 
@@ -58,11 +58,30 @@ def _file_write(data: dict) -> None:
         json.dump(data, f)
 
 
+class Locked(Exception):
+    """The wallet is there but refused; the message is shown to the user as is."""
+
+
+def _with_keyring(fn):
+    """Call the keyring; if there is none, look again once (it may have come up since) before saying so."""
+    try:
+        return fn()
+    except NoKeyringError:
+        _redetect()
+        return fn()
+
+
 def get(key: str):
-    if using_file():
+    if _file_mode:
         return _file_read().get(key)
     try:
-        v = keyring.get_password(SERVICE, key)
+        v = _with_keyring(lambda: keyring.get_password(SERVICE, key))
+        stored = _file_read().get(key)
+        if stored is not None:  # saved while the keyring wasn't up, so it is the newer one: move it there
+            with contextlib.suppress(KeyringError):
+                keyring.set_password(SERVICE, key, stored)
+                _file_forget(key)
+            return stored
         if v is None:
             _redetect()
             v = keyring.get_password(SERVICE, key)
@@ -71,17 +90,20 @@ def get(key: str):
         return _file_read().get(key)
     except KeyringError as e:
         log.error("keyring unavailable (%s): is your wallet unlocked?", e)
-        return None
+        return _file_read().get(key)
 
 
 def set(key: str, value: str) -> None:
     global _file_mode
-    if not using_file():
+    if not _file_mode:
         try:
-            keyring.set_password(SERVICE, key, value)
+            _with_keyring(lambda: keyring.set_password(SERVICE, key, value))
+            _file_forget(key)
             return
         except NoKeyringError:
             pass
+        except KeyringError as e:
+            raise Locked(f"Your system wallet didn't accept the login ({type(e).__name__}). Unlock it, then try again.") from e
     _file_mode = True
     log.warning("no system keyring found; storing secrets in %s (mode 600)", paths.SECRETS_FILE)
     data = _file_read()
@@ -89,17 +111,31 @@ def set(key: str, value: str) -> None:
     _file_write(data)
 
 
-def delete(key: str) -> None:
+def _file_forget(key: str) -> None:
     data = _file_read()
     if key in data:
         del data[key]
-        _file_write(data)
-    with contextlib.suppress(KeyringError, Exception):
-        keyring.delete_password(SERVICE, key)
+        if data:
+            _file_write(data)
+        else:
+            paths.SECRETS_FILE.unlink(missing_ok=True)
 
 
-def forget_all() -> None:
-    """Delete every stored secret, and the secrets file itself."""
-    for key in KEYS:
-        delete(key)
+def delete(key: str) -> bool:
+    """False if the wallet refused, so the login is still in it."""
+    _file_forget(key)
+    try:
+        _with_keyring(lambda: keyring.delete_password(SERVICE, key))
+    except (NoKeyringError, PasswordDeleteError):  # nothing stored there
+        pass
+    except Exception as e:
+        log.error("could not delete %s from the keyring: %s", key, e)
+        return False
+    return True
+
+
+def forget_all() -> bool:
+    """Delete every stored secret, and the secrets file itself. False if some could not be deleted."""
+    ok = all([delete(key) for key in KEYS])
     paths.SECRETS_FILE.unlink(missing_ok=True)
+    return ok

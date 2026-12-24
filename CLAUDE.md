@@ -27,7 +27,7 @@ This container is Linux. Windows-only code (`winreg`, `os.startfile`, `msvcrt`, 
 ## Invariants (don't break these)
 - Listen on 127.0.0.1 only; mutating API calls need the per-start token + same origin; Host header checked.
 - Never run a shell: subprocess with argument lists only. Never execute downloaded files (torrents yield only `.mkv`/`.mp4`). The one exception is the updater: this repo's own release `setup.exe`, verified against that release's `SHA256SUMS.txt` (`updates.py`).
-- Nothing is deleted outright: deletions go to the OS trash, or where the library's volume has none (network/cloud) to `<library>/.anidash-trash/<date>/`, and only inside the library (`files.confine`). The one permanent delete is `files.empty_managed_trash` (dated folders in `.anidash-trash` older than `managed_trash_days`; 0 = never), confined to that folder.
+- Nothing is deleted outright: deletions go to the OS trash, or where the library's volume has none (network/cloud) to `<library>/.anidash-trash/<date>/`, and only inside the library or a folder it was in before (`files.confine`, setting `library_past`). The one permanent delete is `files.empty_managed_trash` (dated folders in `.anidash-trash` older than `managed_trash_days`; 0 = never), confined to that folder.
 - Moves/trashing go through `jobs.file_op`: a file in use (Windows) waits in `pending_op` and is retried each poll; it never fails an episode.
 - File names are Windows-safe on every OS (`files.sanitize`).
 - AniList is the source of truth; on removal, update AniList first and delete nothing if that fails.

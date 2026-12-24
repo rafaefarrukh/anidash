@@ -156,6 +156,17 @@ Notes from the Phase 6 session (changes from the plan):
 - CHANGELOG: the rc1 notes are folded into one 2.0.0 entry. Version is `2.0.0`; nothing is tagged.
 
 
+## After Phase 6 — bug review (2026-12-24)
+Whole-code review; what changed is in `CHANGELOG.md` (2.1.0) and `Outline.md`.
+
+Manual Windows checks (written on Linux, only covered by CI's unit tests and frozen build):
+- [ ] Switch anidash off in Task Manager → Startup apps: Settings shows *Start at login* off; ticking it turns both on again.
+- [ ] Sleep the PC overnight: the daily sync runs shortly after it wakes.
+- [ ] Install an update while the dashboard is open: anidash quits, installs and restarts.
+- [ ] Uninstall with *No* to "remove my settings", when you put a file of your own in the program folder: that file stays.
+- [ ] A custom player with a quoted argument (`--sub-font="Open Sans"`) gets it as one argument.
+- [ ] A show with a very long title downloads and plays (path under 260 characters).
+
 ---
 
 ## Prompts

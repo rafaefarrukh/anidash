@@ -179,11 +179,26 @@ def set_keys(path: Path, section: str, values: dict[str, str]) -> None:
     os.replace(tmp, path)
 
 
+def free_port(preferred: int) -> int:
+    """The configured Web UI port, or the next one nothing listens on (qBittorrent is closed at this point)."""
+    import socket
+    for port in range(preferred, min(preferred + 20, 65536)):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if not IS_WIN:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    return preferred
+
+
 def configure(inst: Install, username: str, password: str, port: int = 8080) -> dict:
     """Write the Web UI settings. qBittorrent must be closed. Returns {'backup': path|None, 'url': ...}."""
     if running():
         raise RuntimeError("qBittorrent is still running. Quit it first (File → Exit, or the tray icon → Exit).")
-    cfg = Path(inst.config)
+    cfg = Path(inst.config).resolve()  # a dotfiles symlink stays one: the file behind it is replaced
     backup = None
     if cfg.exists():
         backup = cfg.with_name(cfg.name + f".anidash-backup-{time.strftime('%Y%m%d-%H%M%S')}")
@@ -192,6 +207,7 @@ def configure(inst: Install, username: str, password: str, port: int = 8080) -> 
         "WebUI\\Enabled": "true",
         "WebUI\\Address": "127.0.0.1",
         "WebUI\\Port": str(port),
+        "WebUI\\HTTPS\\Enabled": "false",        # loopback only; its self-signed certificate would be refused
         "WebUI\\Username": username,
         "WebUI\\Password_PBKDF2": f'"{pbkdf2_value(password)}"',
         "WebUI\\LocalHostAuth": "true",            # never bypass auth for localhost

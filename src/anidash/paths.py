@@ -13,11 +13,6 @@ log = logging.getLogger("anidash")
 IS_WIN = sys.platform == "win32"
 
 
-def _runtime_dir(data_dir: Path) -> Path:
-    # Windows' runtime dir is under %TEMP%, which Storage Sense empties while we run.
-    return data_dir / "run" if IS_WIN else Path(platformdirs.user_runtime_dir(APP, appauthor=False))
-
-
 _override = os.environ.get("ANIDASH_HOME")  # tests and portable installs: everything under one folder
 if _override:
     _root = Path(_override)
@@ -26,10 +21,14 @@ else:
     CONFIG_DIR = Path(platformdirs.user_config_dir(APP, appauthor=False))
     DATA_DIR = Path(platformdirs.user_data_dir(APP, appauthor=False))
     LOG_DIR = Path(platformdirs.user_log_dir(APP, appauthor=False))
-    RUNTIME_DIR = _runtime_dir(DATA_DIR)
+    # With the data, not in the OS's runtime dir: on Windows that is under %TEMP%, which Storage Sense empties while we
+    # run; on Linux it differs between a desktop session and cron or su, so two instances could share one database.
+    RUNTIME_DIR = DATA_DIR / "run"
 
 DB_PATH = DATA_DIR / "anidash.db"
 RUNTIME_FILE = RUNTIME_DIR / "runtime.json"   # port + per-start API token, mode 600
+# where Linux versions up to 2.1.0rc1 kept it: an update has to find the old one to replace it
+OLD_RUNTIME_FILE = None if _override or IS_WIN else Path(platformdirs.user_runtime_dir(APP, appauthor=False)) / "runtime.json"
 SECRETS_FILE = CONFIG_DIR / "secrets.json"    # only when no OS keyring exists
 WEBVIEW_DIR = DATA_DIR / "webview"
 

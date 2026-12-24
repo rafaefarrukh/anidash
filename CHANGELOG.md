@@ -14,6 +14,17 @@
 - Settings is split into sections (General, Library, Downloads, Releases, AniList, About), with rarely used fields under Advanced and a Save bar that appears only when something changed.
 - Starting anidash after reinstalling it while the old copy still runs replaces the old copy instead of showing its window; restarts keep port 8787.
 - Discover and My list show AniList errors and rate limits at once instead of waiting minutes; My list is fetched in the background at start and kept for an hour (Refresh re-reads it).
+- **Bug review (after 2.1.0rc1)** of the whole code. The main fixes:
+  - *Wrong episodes:* another show or season with the same words in its title is no longer downloaded, nor is a recap ("24.5") as episode 24.
+  - *Stuck episodes:* one broken episode no longer stops all others; a release nobody seeds gives way to another; an episode is searched once more before it is marked failed, and not failed while no release group is chosen; a finished download waits when the disk is full.
+  - *Corrupt episodes:* a crash or power cut right after a download could leave a file with holes that counted as complete.
+  - *Library:* with its drive unplugged, running torrents no longer write to the system disk, and saving any setting no longer adopts the empty folder. Changing the folder keeps old episodes playable and expiring. Two shows can't share a folder and overwrite each other. Removing a show no longer takes another show's files with it.
+  - *AniList:* long-running shows (One Piece) get their new episodes; an expired login no longer blocks Discover; a rewatch stays a rewatch when you press Track; retries send one update per show.
+  - *Settings:* a longer retention applies to episodes you already have; saving sends only what you changed; a rejected save changes nothing.
+  - *Dashboard:* shows Offline instead of demo data when the service is down, reconnects by itself, no longer loses what you typed when a save fails, and a slow AniList no longer blocks the page. Dialogs and the show list work from the keyboard.
+  - *Starting and quitting:* the window reopens after it was closed; Quit followed by a start works; a system proxy, a late or locked wallet and a second session no longer break it.
+  - *qBittorrent:* a changed password no longer gets this PC banned; hybrid (v1+v2) torrents are recognised.
+  - *Faster:* the show list asks the download engine once instead of once per show, and the log is indexed.
 - The README is short; details moved to `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`.
 
 ## 2.0.0 — not released (tested as 2.0.0rc1; shipped in 2.1.0)
